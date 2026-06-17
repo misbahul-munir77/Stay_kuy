@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StayKuy - Admin Control Panel</title>
+  <!-- Google Fonts: Outfit & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Icons -->
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <span class="material-icons-round logo-icon">hotel</span>
+        <h2>StayKuy</h2>
+      </div>
+      <nav class="sidebar-menu">
+        <a href="#" class="menu-item active" data-tab="dashboard">
+          <span class="material-icons-round">space_dashboard</span>
+          Dashboard
+        </a>
+        <a href="#" class="menu-item" data-tab="users">
+          <span class="material-icons-round">people</span>
+          Pengguna
+        </a>
+        <a href="#" class="menu-item" data-tab="transactions">
+          <span class="material-icons-round">receipt_long</span>
+          Transaksi
+        </a>
+        <a href="#" class="menu-item" data-tab="notifications">
+          <span class="material-icons-round">notifications_active</span>
+          Push Notifikasi
+        </a>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="admin-profile">
+          <div class="admin-avatar">A</div>
+          <div class="admin-info">
+            <h4>Administrator</h4>
+            <p>Admin Utama</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      <header class="top-header">
+        <div class="header-search">
+          <span class="material-icons-round">search</span>
+          <input type="text" placeholder="Cari sesuatu di sini...">
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" onclick="refreshData()">
+            <span class="material-icons-round">refresh</span>
+          </button>
+          <div class="status-indicator">
+            <span class="dot online"></span>
+            <span class="status-text">Server Aktif</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Dashboard View -->
+      <section id="dashboard" class="content-view active">
+        <div class="view-header">
+          <h1>Dashboard Ringkasan</h1>
+          <p>Ikhtisar performa dan transaksi real-time di MySQL database.</p>
+        </div>
+
+        <!-- Stats Grid -->
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-header">
+              <span class="material-icons-round icon-revenue">payments</span>
+              <span class="trend positive">+12%</span>
+            </div>
+            <h3 id="stat-revenue">Rp0</h3>
+            <p>Total Pendapatan</p>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-header">
+              <span class="material-icons-round icon-bookings">shopping_bag</span>
+              <span class="trend positive">+8%</span>
+            </div>
+            <h3 id="stat-bookings">0</h3>
+            <p>Total Transaksi Pesanan</p>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-header">
+              <span class="material-icons-round icon-users">group</span>
+              <span class="trend positive">+15%</span>
+            </div>
+            <h3 id="stat-users">0</h3>
+            <p>Pengguna Aktif</p>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-header">
+              <span class="material-icons-round icon-pending">hourglass_empty</span>
+              <span class="trend neutral">Normal</span>
+            </div>
+            <h3 id="stat-pending">0</h3>
+            <p>Menunggu Pembayaran</p>
+          </div>
+        </div>
+
+        <!-- Recent Activity Sections -->
+        <div class="dashboard-details-grid">
+          <div class="details-card">
+            <div class="card-header">
+              <h2>Transaksi Terbaru</h2>
+              <button class="text-btn" onclick="switchTab('transactions')">Lihat Semua</button>
+            </div>
+            <div class="table-container mini-table">
+              <table id="recent-bookings-table">
+                <thead>
+                  <tr>
+                    <th>ID Order</th>
+                    <th>Nama Tamu</th>
+                    <th>Hotel</th>
+                    <th>Total</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td colspan="5" class="loading-cell">Memuat data...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="details-card">
+            <div class="card-header">
+              <h2>Pengguna Baru Terdaftar</h2>
+              <button class="text-btn" onclick="switchTab('users')">Lihat Semua</button>
+            </div>
+            <div class="table-container mini-table">
+              <table id="recent-users-table">
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Metode Login</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td colspan="3" class="loading-cell">Memuat data...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Users View -->
+      <section id="users" class="content-view">
+        <div class="view-header">
+          <h1>Manajemen Pengguna</h1>
+          <p>Lihat, kelola, serta blokir atau aktifkan akun pengguna terdaftar di database.</p>
+        </div>
+
+        <div class="content-card">
+          <div class="table-actions">
+            <div class="search-input">
+              <span class="material-icons-round">search</span>
+              <input type="text" id="users-search" placeholder="Cari pengguna berdasarkan nama atau email..." oninput="filterUsersTable()">
+            </div>
+          </div>
+          <div class="table-container">
+            <table id="users-table">
+              <thead>
+                <tr>
+                  <th>Pengguna</th>
+                  <th>Email</th>
+                  <th>Telepon</th>
+                  <th>Metode</th>
+                  <th>Status</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="users-table-body">
+                <tr>
+                  <td colspan="6" class="loading-cell">Memuat data...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Transactions View -->
+      <section id="transactions" class="content-view">
+        <div class="view-header">
+          <h1>Manajemen Transaksi</h1>
+          <p>Kelola pesanan kamar hotel dan ubah status konfirmasi pembayaran.</p>
+        </div>
+
+        <div class="content-card">
+          <div class="table-actions">
+            <div class="search-input">
+              <span class="material-icons-round">search</span>
+              <input type="text" id="bookings-search" placeholder="Cari transaksi berdasarkan nama, hotel, atau order ID..." oninput="filterBookingsTable()">
+            </div>
+          </div>
+          <div class="table-container">
+            <table id="bookings-table">
+              <thead>
+                <tr>
+                  <th>ID Order</th>
+                  <th>Nama Tamu</th>
+                  <th>Hotel</th>
+                  <th>Tanggal</th>
+                  <th>Malam</th>
+                  <th>Total</th>
+                  <th>Metode</th>
+                  <th>Status</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="bookings-table-body">
+                <tr>
+                  <td colspan="9" class="loading-cell">Memuat data...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Notifications View -->
+      <section id="notifications" class="content-view">
+        <div class="view-header">
+          <h1>Kirim Push Notifikasi</h1>
+          <p>Kirim notifikasi promosi atau peringatan langsung ke perangkat mobile pengguna menggunakan Firebase Cloud Messaging.</p>
+        </div>
+
+        <div class="notification-grid">
+          <!-- Notification Form -->
+          <div class="content-card form-card">
+            <h2>Buat Notifikasi Baru</h2>
+            <form id="notification-form" onsubmit="sendNotification(event)">
+              <div class="form-group">
+                <label for="notif-user">Target Pengguna</label>
+                <select id="notif-user" required>
+                  <option value="all">Kirim ke semua pengguna aktif</option>
+                  <!-- Dynamically populated options -->
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="notif-title">Judul Notifikasi</label>
+                <input type="text" id="notif-title" placeholder="Masukkan judul menarik (misal: Diskon Hotel 20%!)" required>
+              </div>
+
+              <div class="form-group">
+                <label for="notif-type">Tipe Notifikasi</label>
+                <select id="notif-type">
+                  <option value="discount">Promo / Diskon</option>
+                  <option value="booking">Info Pemesanan</option>
+                  <option value="payment">Status Pembayaran</option>
+                  <option value="review">Ulasan Pengguna</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="notif-body">Pesan Notifikasi</label>
+                <textarea id="notif-body" rows="4" placeholder="Masukkan konten detail pesan notifikasi..." required></textarea>
+              </div>
+
+              <button type="submit" class="submit-btn" id="notif-submit-btn">
+                <span class="material-icons-round">send</span>
+                Kirim Notifikasi
+              </button>
+            </form>
+          </div>
+
+          <!-- Notification Log -->
+          <div class="content-card log-card">
+            <h2>Riwayat Notifikasi Terkirim</h2>
+            <div class="log-list" id="notification-log-list">
+              <div class="loading-cell">Memuat riwayat...</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

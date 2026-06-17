@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "113001502142",
+    "project_id": "staykuy-44782",
+    "storage_bucket": "staykuy-44782.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:113001502142:android:e855dfdaecfe062e4a95ef",
+        "android_client_info": {
+          "package_name": "com.example.staykuy"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "113001502142-hd3n3rna9ulrhegqeks8lju2sq73lojj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.staykuy",
+            "certificate_hash": "6b9db19f601174f0ccb093a643e2a11350c3d0e9"
+          }
+        },
+        {
+          "client_id": "113001502142-r51pup0255cdhk2mnde5rq6bojns8ql9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBwOb6P6JonGOBNQV-qRxhwH-3vCYG-vdg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "113001502142-r51pup0255cdhk2mnde5rq6bojns8ql9.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
