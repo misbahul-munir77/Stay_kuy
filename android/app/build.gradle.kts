@@ -7,6 +7,11 @@ plugins {
     id("com.google.firebase.crashlytics")
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+    }
+}
 android {
     namespace = "com.example.staykuy"
     compileSdk = flutter.compileSdkVersion
@@ -18,9 +23,7 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
-    }
+    // kotlinOptions has been migrated to kotlin jvmToolchain
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).

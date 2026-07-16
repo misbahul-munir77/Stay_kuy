@@ -1,7 +1,9 @@
-import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:image_picker/image_picker.dart';
 import '../main.dart';
 import '../core/api_service.dart';
 
@@ -13,76 +15,235 @@ class EditProfilePage extends StatefulWidget {
 }
 
 class _EditProfilePageState extends State<EditProfilePage> {
+  // ── State ──────────────────────────────────────────────────────────────────
   final _formKey = GlobalKey<FormState>();
-  final _namaController = TextEditingController();
-  final _usernameController = TextEditingController();
-  final _phoneController = TextEditingController();
-  final _emailController = TextEditingController();
 
-  String _selectedGender = 'Female';
-  String _selectedCountryCode = '+62';
-  bool _isLoading = true;
-  bool _isSaving = false;
+  final _nameController      = TextEditingController();
+  final _usernameController  = TextEditingController();
+  final _phoneController     = TextEditingController();
+  final _emailController     = TextEditingController();
+
+  String  _gender    = 'Female'; // 'Male' atau 'Female'
+  File?   _imageFile;
+  bool    _isLoading = true;
+  bool    _isSaving  = false;
 
   User? get _user => FirebaseAuth.instance.currentUser;
 
+  // ── Life-cycle ─────────────────────────────────────────────────────────────
   @override
   void initState() {
     super.initState();
     _loadProfile();
   }
 
-  Future<void> _loadProfile() async {
-    final user = _user;
-    if (user == null) {
-      setState(() => _isLoading = false);
-      return;
-    }
-    
-    var name = user.displayName ?? '';
-    var email = user.email ?? '';
-    var phone = '';
-    var gender = 'Female';
-    var username = '';
-
-    try {
-      final doc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .get()
-          .timeout(const Duration(seconds: 3));
-      final data = doc.data() ?? <String, dynamic>{};
-      name = (data['name'] as String?) ?? name;
-      email = (data['email'] as String?) ?? email;
-      phone = (data['phone'] as String?) ?? '';
-      gender = (data['gender'] as String?) ?? 'Female';
-      username = (data['username'] as String?) ?? '';
-    } catch (e) {
-      debugPrint('Failed to load profile from Firestore: $e');
-    }
-
-    if (!mounted) return;
-    setState(() {
-      _namaController.text = name;
-      _usernameController.text = username;
-      _emailController.text = email;
-      _phoneController.text = phone.startsWith('+62') ? phone.substring(3) : phone;
-      _selectedGender = gender;
-      _isLoading = false;
-    });
-  }
-
   @override
   void dispose() {
-    _namaController.dispose();
+    _nameController.dispose();
     _usernameController.dispose();
     _phoneController.dispose();
     _emailController.dispose();
     super.dispose();
   }
 
+  // ── Load profile ───────────────────────────────────────────────────────────
+  /// Coba ambil data dari MySQL dulu. Kalau gagal, fallback ke Firestore.
+  Future<void> _loadProfile() async {
+    final user = _user;
+    if (user == null) {
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
+
+    // Nilai default dari Firebase Auth
+    String name     = user.displayName ?? '';
+    String email    = user.email ?? '';
+    String username = '';
+    String phone    = '';
+    String gender   = 'Female';
+
+    // ── 1. MySQL ──────────────────────────────────────────────────────────────
+    try {
+      final data = await ApiService.getUserStatus(user.uid);
+      if (data != null) {
+        name     = (data['name']     as String?)?.trim() ?? name;
+        email    = (data['email']    as String?)?.trim() ?? email;
+        username = (data['username'] as String?)?.trim() ?? '';
+        phone    = _stripCountryCode(data['phone'] as String? ?? '');
+        gender   = _normalizeGender(data['gender'] as String?);
+
+        if (mounted) {
+          setState(() {
+            _nameController.text     = name;
+            _usernameController.text = username;
+            _emailController.text    = email;
+            _phoneController.text    = phone;
+            _gender    = gender;
+            _isLoading = false;
+          });
+        }
+        return; // berhasil dari MySQL – selesai
+      }
+    } catch (e) {
+      debugPrint('[EditProfile] MySQL gagal, fallback ke Firestore: $e');
+    }
+
+    // ── 2. Firestore (fallback) ────────────────────────────────────────────
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get()
+          .timeout(const Duration(seconds: 5));
+
+      if (doc.exists) {
+        final d = doc.data() ?? {};
+        name     = (d['name']     as String?)?.trim() ?? name;
+        email    = (d['email']    as String?)?.trim() ?? email;
+        username = (d['username'] as String?)?.trim() ?? '';
+        phone    = _stripCountryCode(d['phone'] as String? ?? '');
+        gender   = _normalizeGender(d['gender'] as String?);
+      }
+    } catch (e) {
+      debugPrint('[EditProfile] Firestore gagal: $e');
+    }
+
+    if (mounted) {
+      setState(() {
+        _nameController.text     = name;
+        _usernameController.text = username;
+        _emailController.text    = email;
+        _phoneController.text    = phone;
+        _gender    = gender;
+        _isLoading = false;
+      });
+    }
+  }
+
+  /// Hapus kode negara dan "0" di depan agar field hanya berisi angka lokal.
+  /// Contoh: "+62812..." → "812...", "0812..." → "812..."
+  String _stripCountryCode(String raw) {
+    if (raw.isEmpty) return '';
+    if (raw.startsWith('+62')) return raw.substring(3);
+    if (raw.startsWith('+1'))  return raw.substring(2);
+    if (raw.startsWith('+44')) return raw.substring(3);
+    if (raw.startsWith('0'))   return raw.substring(1);
+    return raw;
+  }
+
+  /// Normalisasi nilai gender ke 'Male' atau 'Female'.
+  String _normalizeGender(String? raw) {
+    final v = raw?.trim().toLowerCase() ?? '';
+    if (v == 'male' || v == 'pria' || v == 'laki-laki') return 'Male';
+    return 'Female';
+  }
+
+  // ── Pick image ─────────────────────────────────────────────────────────────
+  Future<void> _pickImage() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 512,
+        maxHeight: 512,
+        imageQuality: 85,
+      );
+      if (picked != null && mounted) {
+        setState(() => _imageFile = File(picked.path));
+      }
+    } catch (e) {
+      debugPrint('[EditProfile] Gagal pilih gambar: $e');
+    }
+  }
+
+  // ── Save profile ───────────────────────────────────────────────────────────
+  Future<void> _saveProfile() async {
+    if (!_formKey.currentState!.validate()) return;
+    final user = _user;
+    if (user == null) return;
+
+    setState(() => _isSaving = true);
+    try {
+      // Gabungkan kode negara +62 dengan nomor lokal yang sudah bersih
+      final rawPhone  = _phoneController.text.trim();
+      final fullPhone = rawPhone.isEmpty ? '' : '+62$rawPhone';
+
+      String? photoUrl;
+
+      // ── 1. Upload avatar (jika dipilih) ─────────────────────────────────
+      if (_imageFile != null) {
+        final bytes       = await _imageFile!.readAsBytes();
+        final base64Image = base64Encode(bytes);
+        final relative    = await ApiService.uploadAvatar(
+          uid: user.uid,
+          base64Image: base64Image,
+        );
+        if (relative != null) {
+          photoUrl = '${ApiService.baseUrl}$relative';
+          try { await user.updatePhotoURL(photoUrl); } catch (_) {}
+        }
+      }
+
+      // ── 2. Simpan ke Firestore ───────────────────────────────────────────
+      final firestoreData = <String, dynamic>{
+        'name'      : _nameController.text.trim(),
+        'username'  : _usernameController.text.trim(),
+        'email'     : _emailController.text.trim(),
+        'phone'     : fullPhone,
+        'gender'    : _gender,
+        'updatedAt' : FieldValue.serverTimestamp(),
+      };
+      if (photoUrl != null) firestoreData['photoUrl'] = photoUrl;
+
+      try {
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .set(firestoreData, SetOptions(merge: true))
+            .timeout(const Duration(seconds: 5));
+      } catch (e) {
+        debugPrint('[EditProfile] Firestore save gagal: $e');
+      }
+
+      // ── 3. Sync ke MySQL ─────────────────────────────────────────────────
+      await ApiService.syncUser(
+        uid      : user.uid,
+        name     : _nameController.text.trim(),
+        email    : _emailController.text.trim(),
+        phone    : fullPhone,
+        provider : user.providerData.isNotEmpty
+            ? user.providerData.first.providerId
+            : 'password',
+        photoUrl : photoUrl,
+        username : _usernameController.text.trim(),
+        gender   : _gender,
+      );
+
+      // ── 4. Update display name Firebase Auth ─────────────────────────────
+      await user.updateDisplayName(_nameController.text.trim());
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Profil berhasil diperbarui ✓'),
+          backgroundColor: Colors.green,
+        ),
+      );
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal menyimpan: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  // ── Build ──────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
+    final photoURL = _user?.photoURL;
+
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -100,451 +261,260 @@ class _EditProfilePageState extends State<EditProfilePage> {
             fontSize: 18,
           ),
         ),
-        centerTitle: false,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: _isLoading
-            ? const Padding(
-              padding: EdgeInsets.only(top: 100),
-              child: Center(child: CircularProgressIndicator()),
-            )
-            : Form(
-          key: _formKey,
-          child: Column(
-            children: [
-              const SizedBox(height: 20),
-              
-              // Profile Picture with Camera Icon
-              Stack(
-                children: [
-                  Container(
-                    width: 120,
-                    height: 120,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: Colors.grey.shade300,
-                        width: 3,
-                      ),
-                    ),
-                    child: ClipOval(
-                      child: Container(
-                        color: Colors.grey.shade100,
-                        child: Icon(
-                          Icons.person,
-                          size: 70,
-                          color: Colors.grey.shade400,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 0,
-                    right: 0,
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: MyApp.primaryBlue,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Colors.white,
-                          width: 3,
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.camera_alt,
-                        color: Colors.white,
-                        size: 18,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              
-              const SizedBox(height: 40),
-              
-              // Nama Field
-              _buildTextField(
-                label: 'Nama',
-                controller: _namaController,
-                hintText: 'Masukkan nama',
-              ),
-              
-              const SizedBox(height: 20),
-              
-              // Username Field
-              _buildTextField(
-                label: 'Username',
-                controller: _usernameController,
-                hintText: 'Masukkan username',
-              ),
-              
-              const SizedBox(height: 20),
-              
-              // Jenis Kelamin Dropdown
-              _buildDropdownField(
-                label: 'Jenis Kelamin',
-                value: _selectedGender,
-                items: const ['Male', 'Female'],
-                onChanged: (value) {
-                  setState(() {
-                    _selectedGender = value!;
-                  });
-                },
-              ),
-              
-              const SizedBox(height: 20),
-              
-              // Nomor Ponsel with Country Code
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Nomor Ponsel',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black87,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      // Country Code Dropdown
-                      Container(
-                        width: 90,
-                        height: 50,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: Colors.grey.shade300,
-                            width: 1,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color.fromARGB(150, 0, 0, 0),
-                              blurRadius: 4,
-                              offset: const Offset(0, 2),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // ── Foto profil ──────────────────────────────────────────
+                    Center(
+                      child: GestureDetector(
+                        onTap: _pickImage,
+                        child: Stack(
+                          children: [
+                            Container(
+                              width: 110,
+                              height: 110,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.grey.shade300,
+                                  width: 3,
+                                ),
+                              ),
+                              child: ClipOval(
+                                child: _imageFile != null
+                                    ? Image.file(_imageFile!, fit: BoxFit.cover)
+                                    : (photoURL != null && photoURL.isNotEmpty)
+                                        ? Image.network(
+                                            photoURL,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) =>
+                                                _avatarPlaceholder(),
+                                          )
+                                        : _avatarPlaceholder(),
+                              ),
+                            ),
+                            Positioned(
+                              bottom: 2,
+                              right: 2,
+                              child: Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: MyApp.primaryBlue,
+                                  shape: BoxShape.circle,
+                                  border:
+                                      Border.all(color: Colors.white, width: 2),
+                                ),
+                                child: const Icon(
+                                  Icons.camera_alt,
+                                  color: Colors.white,
+                                  size: 16,
+                                ),
+                              ),
                             ),
                           ],
                         ),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                    ),
+
+                    const SizedBox(height: 32),
+
+                    // ── Nama ─────────────────────────────────────────────────
+                    _label('Nama'),
+                    _inputField(
+                      controller: _nameController,
+                      hint: 'Masukkan nama lengkap',
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? 'Nama wajib diisi' : null,
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    // ── Username ──────────────────────────────────────────────
+                    _label('Username'),
+                    _inputField(
+                      controller: _usernameController,
+                      hint: 'Masukkan username',
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? 'Username wajib diisi' : null,
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    // ── Jenis Kelamin ─────────────────────────────────────────
+                    _label('Jenis Kelamin'),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: _boxDecoration(),
+                      child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
-                          value: _selectedCountryCode,
+                          value: _gender,
                           isExpanded: true,
-                          underline: const SizedBox(),
-                          icon: Icon(
-                            Icons.arrow_drop_down,
-                            color: Colors.grey.shade600,
-                            size: 20,
-                          ),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            color: Colors.black87,
-                          ),
                           items: const [
-                            DropdownMenuItem(value: '+62', child: Text('+62')),
-                            DropdownMenuItem(value: '+1', child: Text('+1')),
-                            DropdownMenuItem(value: '+44', child: Text('+44')),
+                            DropdownMenuItem(value: 'Male',   child: Text('Laki-laki')),
+                            DropdownMenuItem(value: 'Female', child: Text('Perempuan')),
                           ],
-                          onChanged: (value) {
-                            setState(() {
-                              _selectedCountryCode = value!;
-                            });
+                          onChanged: (v) {
+                            if (v != null) setState(() => _gender = v);
                           },
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      // Phone Number Field
-                      Expanded(
-                        child: Container(
-                          height: 50,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: Colors.grey.shade300,
-                              width: 1,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color.fromARGB(150, 0, 0, 0),
-                                blurRadius: 4,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          alignment: Alignment.centerLeft,
-                          child: TextFormField(
-                            controller: _phoneController,
-                            keyboardType: TextInputType.phone,
-                            style: const TextStyle(
-                              fontSize: 16,
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    // ── No. Handphone ─────────────────────────────────────────
+                    _label('Nomor Handphone'),
+                    Row(
+                      children: [
+                        // Prefix kode negara (tetap +62)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 16),
+                          decoration: _boxDecoration(),
+                          child: const Text(
+                            '+62',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
                               color: Colors.black87,
                             ),
-                            textAlignVertical: TextAlignVertical.center,
-                            decoration: InputDecoration(
-                              hintText: 'Masukkan nomor ponsel',
-                              hintStyle: TextStyle(
-                                color: Colors.grey.shade400,
-                                fontSize: 16,
-                              ),
-                              border: InputBorder.none,
-                              contentPadding: const EdgeInsets.only(
-                                left: 16,
-                                right: 16,
-                                top: 18,
-                                bottom: 14,
-                              ),
-                            ),
-                            validator: (value) {
-                              if (value == null || value.isEmpty) {
-                                return 'Field ini wajib diisi';
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        // Nomor lokal
+                        Expanded(
+                          child: _inputField(
+                            controller: _phoneController,
+                            hint: '812xxxx (tanpa 0 di depan)',
+                            keyboardType: TextInputType.phone,
+                            validator: (v) {
+                              if (v == null || v.trim().isEmpty) {
+                                return 'Nomor wajib diisi';
+                              }
+                              if (!RegExp(r'^\d{7,12}$').hasMatch(v.trim())) {
+                                return 'Nomor tidak valid (7–12 digit)';
                               }
                               return null;
                             },
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              
-              const SizedBox(height: 20),
-              
-              // Email Field
-              _buildTextField(
-                label: 'Email',
-                controller: _emailController,
-                hintText: 'Masukkan email',
-                keyboardType: TextInputType.emailAddress,
-              ),
-              
-              const SizedBox(height: 40),
-              
-              // Terapkan Button
-              SizedBox(
-                width: double.infinity,
-                height: 56,
-                child: ElevatedButton(
-                  onPressed: _isSaving ? null : _saveProfile,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: MyApp.primaryBlue,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      ],
                     ),
-                    elevation: 0,
-                  ),
-                  child: _isSaving
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+
+                    const SizedBox(height: 20),
+
+                    // ── Email ─────────────────────────────────────────────────
+                    _label('Email'),
+                    _inputField(
+                      controller: _emailController,
+                      hint: 'email@contoh.com',
+                      keyboardType: TextInputType.emailAddress,
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? 'Email wajib diisi' : null,
+                    ),
+
+                    const SizedBox(height: 36),
+
+                    // ── Tombol Simpan ─────────────────────────────────────────
+                    SizedBox(
+                      width: double.infinity,
+                      height: 54,
+                      child: ElevatedButton(
+                        onPressed: _isSaving ? null : _saveProfile,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: MyApp.primaryBlue,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                        )
-                      : const Text(
-                          'Terapkan',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
+                          elevation: 0,
                         ),
+                        child: _isSaving
+                            ? const SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                'Simpan Profil',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 40),
+                  ],
                 ),
               ),
-              
-              const SizedBox(height: 40),
-            ],
-          ),
-        ),
-      ),
+            ),
     );
   }
 
-  Future<void> _saveProfile() async {
-    if (!_formKey.currentState!.validate()) return;
-    final user = _user;
-    if (user == null) return;
-    setState(() => _isSaving = true);
-    try {
-      final phone = '$_selectedCountryCode${_phoneController.text.trim()}';
-      
-      try {
-        await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-          'name': _namaController.text.trim(),
-          'username': _usernameController.text.trim(),
-          'phone': phone,
-          'email': _emailController.text.trim(),
-          'gender': _selectedGender,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true)).timeout(const Duration(seconds: 3));
-      } catch (e) {
-        debugPrint('Failed to save to Firestore: $e');
-      }
-
-      // Sync changes to MySQL database
-      await ApiService.syncUser(
-        uid: user.uid,
-        name: _namaController.text.trim(),
-        email: _emailController.text.trim(),
-        phone: phone,
-        provider: user.providerData.isNotEmpty ? user.providerData.first.providerId : 'password',
+  // ── Helper widgets ─────────────────────────────────────────────────────────
+  Widget _avatarPlaceholder() => Container(
+        color: Colors.grey.shade200,
+        child: Icon(Icons.person, size: 60, color: Colors.grey.shade400),
       );
 
-      await user.updateDisplayName(_namaController.text.trim());
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Profil berhasil diperbarui'),
-          backgroundColor: Colors.green,
-        ),
-      );
-      Navigator.of(context).pop();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal menyimpan profil: $e')),
-      );
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
-    }
-  }
-
-  Widget _buildTextField({
-    String? label,
-    required TextEditingController controller,
-    required String hintText,
-    TextInputType? keyboardType,
-    bool showLabel = true,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (showLabel && label != null) ...[
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: Colors.black87,
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: Colors.grey.shade300,
-              width: 1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color.fromARGB(150, 0, 0, 0),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: TextFormField(
-            controller: controller,
-            keyboardType: keyboardType,
-            decoration: InputDecoration(
-              hintText: hintText,
-              hintStyle: TextStyle(
-                color: Colors.grey.shade400,
-              ),
-              border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 16,
-              ),
-            ),
-            validator: (value) {
-              if (value == null || value.isEmpty) {
-                return 'Field ini wajib diisi';
-              }
-              return null;
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDropdownField({
-    required String label,
-    required String value,
-    required List<String> items,
-    required ValueChanged<String?> onChanged,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
+  Widget _label(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(
+          text,
           style: const TextStyle(
             fontSize: 14,
-            fontWeight: FontWeight.bold,
+            fontWeight: FontWeight.w600,
             color: Colors.black87,
           ),
         ),
-        const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: Colors.grey.shade300,
-              width: 1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color.fromARGB(150, 0, 0, 0),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: DropdownButtonFormField<String>(
-            initialValue: value,
-            isExpanded: true,
-            decoration: InputDecoration(
-              border: InputBorder.none,
-              hintStyle: TextStyle(
-                color: Colors.grey.shade400,
-              ),
-            ),
-            icon: Icon(
-              Icons.arrow_drop_down,
-              color: Colors.grey.shade600,
-            ),
-            items: items.map((String item) {
-              return DropdownMenuItem<String>(
-                value: item,
-                child: Text(item),
-              );
-            }).toList(),
-            onChanged: onChanged,
-            validator: (value) {
-              if (value == null || value.isEmpty) {
-                return 'Field ini wajib diisi';
-              }
-              return null;
-            },
-          ),
-        ),
-      ],
-    );
-  }
-}
+      );
 
+  BoxDecoration _boxDecoration() => BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.grey.shade300),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(15),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      );
+
+  Widget _inputField({
+    required TextEditingController controller,
+    required String hint,
+    TextInputType? keyboardType,
+    String? Function(String?)? validator,
+  }) =>
+      Container(
+        decoration: _boxDecoration(),
+        child: TextFormField(
+          controller: controller,
+          keyboardType: keyboardType,
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 14),
+            border: InputBorder.none,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          ),
+          validator: validator,
+        ),
+      );
+}

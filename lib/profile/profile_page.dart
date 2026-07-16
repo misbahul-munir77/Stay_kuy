@@ -2,23 +2,28 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'edit_profile_page.dart';
 import 'change_password_page.dart';
 import 'my_location_page.dart';
 import '../login/login_screen.dart';
+import '../core/api_service.dart';
 
-class ProfilePage extends StatelessWidget {
+class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
 
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
 
-    return Container(
-      color: Colors.white,
-      child: SafeArea(
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: SafeArea(
         child: FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
           future: user == null
               ? null
@@ -84,12 +89,13 @@ class ProfilePage extends StatelessWidget {
                         _buildMenuItem(
                           icon: Icons.person_outline,
                           title: 'Edit Profile',
-                          onTap: () {
-                            Navigator.of(context).push(
+                          onTap: () async {
+                            await Navigator.of(context).push(
                               MaterialPageRoute(
                                 builder: (context) => const EditProfilePage(),
                               ),
                             );
+                            setState(() {});
                           },
                         ),
                         const SizedBox(height: 12),
@@ -119,14 +125,7 @@ class ProfilePage extends StatelessWidget {
                             );
                           },
                         ),
-                        const SizedBox(height: 12),
-                        _buildMenuItem(
-                          icon: Icons.bug_report_outlined,
-                          title: 'Force Crash (Crashlytics Test)',
-                          onTap: () => _showForceCrashDialog(context),
-                          iconColor: Colors.red,
-                          titleColor: Colors.red,
-                        ),
+
                         const SizedBox(height: 12),
                         _buildMenuItem(
                           icon: Icons.logout,
@@ -213,14 +212,31 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  void _showForceCrashDialog(BuildContext context) {
+  void _showServerSettingsDialog(BuildContext context) {
+    final controller = TextEditingController(text: ApiService.baseUrl);
     showDialog(
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: const Text('Force Crash'),
-          content: const Text(
-            'Ini akan memaksa aplikasi untuk crash untuk pengujian Crashlytics. Lanjutkan?',
+          title: const Text('API Server Settings'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Ubah URL Base API Server untuk simulasi dan sinkronisasi data (misal: menggunakan Ngrok atau IP lokal baru):',
+                style: TextStyle(fontSize: 12, color: Colors.black54),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                decoration: const InputDecoration(
+                  labelText: 'Base URL API',
+                  hintText: 'https://xxxx.ngrok-free.app',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -231,11 +247,22 @@ class ProfilePage extends StatelessWidget {
               ),
             ),
             TextButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-                FirebaseCrashlytics.instance.crash();
+              onPressed: () async {
+                final url = controller.text.trim();
+                if (url.isNotEmpty) {
+                  await ApiService.setBaseUrl(url);
+                  if (context.mounted) {
+                    Navigator.of(context).pop();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Base URL berhasil diubah ke: $url'),
+                        backgroundColor: Colors.green,
+                      ),
+                    );
+                  }
+                }
               },
-              child: const Text('Crash', style: TextStyle(color: Colors.red)),
+              child: const Text('Simpan'),
             ),
           ],
         );

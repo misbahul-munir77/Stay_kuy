@@ -214,6 +214,40 @@ class NotificationService {
     return '$hh.$mm';
   }
 
+  static Future<void> loadFromAPI() async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      final userId = user?.uid;
+      if (userId == null) return;
+      
+      final data = await ApiService.getNotifications(userId);
+      final List<NotificationItem> apiNotifications = [];
+      
+      for (final json in data) {
+        final typeRaw = json['type'] as String?;
+        NotificationType type = NotificationType.discount;
+        if (typeRaw == 'alert') type = NotificationType.paymentExpired;
+        if (typeRaw == 'info') type = NotificationType.bookingSuccess;
+        
+        final createdAt = DateTime.parse(json['created_at']).toLocal();
+        
+        apiNotifications.add(NotificationItem(
+          id: json['id'].toString(),
+          title: json['title'] ?? 'Notifikasi',
+          description: json['body'] ?? '',
+          time: _formatTime(createdAt),
+          date: createdAt,
+          type: type,
+        ));
+      }
+      
+      notifications.value = apiNotifications;
+      await _persistNotifications();
+    } catch (e) {
+      debugPrint('Error loading notifications from API: $e');
+    }
+  }
+
   static Future<void> _loadCachedNotifications() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getStringList(_cacheKey) ?? [];

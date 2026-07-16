@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'order_model.dart';
 import 'empty_state.dart';
 import '../booking/booking_page.dart';
@@ -16,6 +17,17 @@ class CancelledPage extends StatefulWidget {
 class _CancelledPageState extends State<CancelledPage> {
   List<OrderModel> _orders = [];
   bool _isLoading = true;
+
+  String _formatDateString(String? dateStr) {
+    if (dateStr == null || dateStr.isEmpty || dateStr == '-') return '-';
+    try {
+      final dt = DateTime.parse(dateStr);
+      return DateFormat('dd MMM yyyy').format(dt);
+    } catch (e) {
+      if (dateStr.length > 10) return dateStr.substring(0, 10);
+      return dateStr;
+    }
+  }
 
   @override
   void initState() {
@@ -40,28 +52,8 @@ class _CancelledPageState extends State<CancelledPage> {
       debugPrint('Error loading cancelled orders: $e');
     }
 
-    // Fallback list
     setState(() {
-      _orders = [
-        OrderModel(
-          id: 'ORD-003',
-          title: 'StayKuy Tembung',
-          image: 'assets/images/hotel1.jpg',
-          date: '10 Oktober 2025',
-          status: 'Dibatalkan',
-          total: 411000,
-          location: 'Tembung, Uni Emirate Arab',
-          roomType: 'Suite King Bed',
-          guestName: 'Rizky Adi',
-          checkIn: '10 Okt 2025',
-          checkOut: '12 Okt 2025',
-          duration: '2 Malam',
-          price: 411000,
-          tax: 0,
-          discount: 0,
-          roomInfo: 'Kamar suite luas dengan kasur king, sarapan, dan pemandangan kota.',
-        ),
-      ];
+      _orders = [];
       _isLoading = false;
     });
   }
@@ -192,59 +184,70 @@ class _CancelledPageState extends State<CancelledPage> {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     // Check in
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          "Check in",
-                          style: TextStyle(fontSize: 10, color: Colors.grey),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          order.checkIn ?? '-',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 11,
-                            color: Colors.black,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            "Check in",
+                            style: TextStyle(fontSize: 10, color: Colors.grey),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 3),
+                          Text(
+                            _formatDateString(order.checkIn),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 11,
+                              color: Colors.black,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
                     ),
 
                     // Durasi di tengah
-                    Column(
-                      children: [
-                        const Icon(Icons.nights_stay_rounded, color: Color(0xFF009BEB), size: 18),
-                        const SizedBox(height: 3),
-                        Text(
-                          order.duration ?? '-',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.black87,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Column(
+                        children: [
+                          const Icon(Icons.nights_stay_rounded, color: Color(0xFF009BEB), size: 18),
+                          const SizedBox(height: 3),
+                          Text(
+                            order.duration ?? '-',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.black87,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
 
                     // Check out
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        const Text(
-                          "Check out",
-                          style: TextStyle(fontSize: 10, color: Colors.grey),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          order.checkOut ?? '-',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 11,
-                            color: Colors.black,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          const Text(
+                            "Check out",
+                            style: TextStyle(fontSize: 10, color: Colors.grey),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 3),
+                          Text(
+                            _formatDateString(order.checkOut),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 11,
+                              color: Colors.black,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),

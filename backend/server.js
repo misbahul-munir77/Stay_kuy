@@ -49,6 +49,18 @@ async function connectDatabase() {
 
     console.log(`Connected to MySQL database: ${process.env.DB_NAME || 'staykuy_db'}`);
     await initializeTables();
+
+    // Trigger initial automatic sync on boot
+    syncFirebaseUsers().catch(err => {
+      console.error('Failed initial Firebase user sync on boot:', err.message);
+    });
+
+    // Start periodic background synchronization every 10 minutes (600,000 ms)
+    setInterval(() => {
+      syncFirebaseUsers().catch(err => {
+        console.error('Failed periodic Firebase user sync:', err.message);
+      });
+    }, 600000);
   } catch (err) {
     console.error('MySQL Connection Error:', err.message);
     console.error('Please ensure MySQL is running (e.g. Laragon/XAMPP) and credentials are correct.');
@@ -63,10 +75,12 @@ async function initializeTables() {
       CREATE TABLE IF NOT EXISTS users (
         uid VARCHAR(128) PRIMARY KEY,
         name VARCHAR(255) NOT NULL,
+        username VARCHAR(255) NULL,
         email VARCHAR(255) NOT NULL UNIQUE,
         email_verified_at TIMESTAMP NULL DEFAULT NULL,
         password VARCHAR(255) NULL DEFAULT NULL,
         phone VARCHAR(50),
+        gender VARCHAR(50) NULL,
         photo_url TEXT,
         provider VARCHAR(50) DEFAULT 'password',
         fcm_token TEXT,
@@ -89,13 +103,20 @@ async function initializeTables() {
         image_url VARCHAR(255) NOT NULL,
         latitude DOUBLE DEFAULT 0.0,
         longitude DOUBLE DEFAULT 0.0,
+        distance INT DEFAULT 1000,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      );
+    `;
+
+    const hotelFeaturesTable = `
+      CREATE TABLE IF NOT EXISTS hotel_features (
+        hotel_id VARCHAR(128) PRIMARY KEY,
         aula INT DEFAULT 0,
         gym INT DEFAULT 0,
         spa INT DEFAULT 0,
         kolam INT DEFAULT 0,
-        distance INT DEFAULT 1000,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        FOREIGN KEY (hotel_id) REFERENCES hotels(id) ON DELETE CASCADE
       );
     `;
 
@@ -171,6 +192,7 @@ async function initializeTables() {
 
     await pool.query(usersTable);
     await pool.query(hotelsTable);
+    await pool.query(hotelFeaturesTable);
     await pool.query(bookingsTable);
     await pool.query(favoritesTable);
     await pool.query(reviewsTable);
@@ -180,23 +202,40 @@ async function initializeTables() {
     const [hotelCount] = await pool.query('SELECT COUNT(*) as count FROM hotels');
     if (hotelCount[0].count === 0) {
       const seedHotels = `
-        INSERT INTO hotels (id, name, location, rating, price, image_url, latitude, longitude, aula, gym, spa, kolam, distance) VALUES
-        ('exp1', 'StayKuy Tembung', 'Medan, Sumatera Utara', 4.8, 1800000, 'assets/images/hotel1.jpg', 3.5952, 98.6722, 1, 0, 1, 1, 400),
-        ('exp2', 'StayKuy Margahayu', 'Bandung, Jawa Barat', 4.9, 2450000, 'assets/images/hotel1.jpg', -6.9175, 107.6191, 0, 1, 0, 1, 800),
-        ('exp3', 'StayKuy Kute', 'Kuta, Bali', 4.9, 1900000, 'assets/images/hotel1.jpg', -8.4095, 115.1889, 1, 1, 1, 2, 150),
-        ('exp4', 'StayKuy Lhokseumawe', 'Lhokseumawe, Aceh', 4.9, 1320000, 'assets/images/hotel1.jpg', 5.1801, 97.1507, 0, 0, 0, 0, 1200),
-        ('exp5', 'StayKuy Marelan', 'Medan, Sumatera Utara', 4.7, 1700000, 'assets/images/hotel1.jpg', 3.6521, 98.6367, 1, 1, 0, 0, 600),
-        ('exp6', 'StayKuy Kelapa Gading', 'Jakarta, DKI Jakarta', 4.8, 3500000, 'assets/images/hotel1.jpg', -6.1519, 106.9069, 2, 2, 1, 1, 300),
-        ('pop1', 'StayKuy Tembung', 'Sabang', 4.9, 1500000, 'assets/images/hotel1.jpg', 3.5952, 98.6722, 1, 0, 1, 1, 400),
-        ('pop2', 'StayKuy Marela', 'Marelan', 4.5, 1200000, 'assets/images/hotel1.jpg', 3.6521, 98.6367, 1, 1, 0, 0, 600),
-        ('pop3', 'StayKuy Aceh', 'Aceh', 4.7, 1100000, 'assets/images/hotel1.jpg', 5.1801, 97.1507, 0, 0, 0, 0, 1200),
-        ('nearby1', 'StayKuy Tembung', 'Medan Tembung', 4.6, 1500000, 'assets/images/hotel1.jpg', 3.5952, 98.6722, 1, 0, 1, 1, 400),
-        ('nearby2', 'StayKuy Aceh', 'Banda Aceh', 4.4, 1000000, 'assets/images/hotel1.jpg', 5.5483, 95.3238, 0, 0, 0, 0, 1200),
-        ('nearby3', 'StayKuy Belawan', 'Belawan', 4.2, 700000, 'assets/images/hotel1.jpg', 3.7845, 98.6901, 0, 0, 1, 0, 950),
-        ('nearby4', 'StayKuy Marelan', 'Marelan', 4.1, 600000, 'assets/images/hotel1.jpg', 3.6521, 98.6367, 1, 1, 0, 0, 600)
+        INSERT INTO hotels (id, name, location, rating, price, image_url, latitude, longitude, distance) VALUES
+        ('exp1', 'StayKuy Tembung', 'Medan, Sumatera Utara', 4.8, 1800000, 'assets/images/hotel1.jpg', 3.5952, 98.6722, 400),
+        ('exp2', 'StayKuy Margahayu', 'Bandung, Jawa Barat', 4.9, 2450000, 'assets/images/hotel1.jpg', -6.9175, 107.6191, 800),
+        ('exp3', 'StayKuy Kute', 'Kuta, Bali', 4.9, 1900000, 'assets/images/hotel1.jpg', -8.4095, 115.1889, 150),
+        ('exp4', 'StayKuy Lhokseumawe', 'Lhokseumawe, Aceh', 4.9, 1320000, 'assets/images/hotel1.jpg', 5.1801, 97.1507, 1200),
+        ('exp5', 'StayKuy Marelan', 'Medan, Sumatera Utara', 4.7, 1700000, 'assets/images/hotel1.jpg', 3.6521, 98.6367, 600),
+        ('exp6', 'StayKuy Kelapa Gading', 'Jakarta, DKI Jakarta', 4.8, 3500000, 'assets/images/hotel1.jpg', -6.1519, 106.9069, 300),
+        ('pop1', 'StayKuy Tembung', 'Sabang', 4.9, 1500000, 'assets/images/hotel1.jpg', 3.5952, 98.6722, 400),
+        ('pop2', 'StayKuy Marela', 'Marelan', 4.5, 1200000, 'assets/images/hotel1.jpg', 3.6521, 98.6367, 600),
+        ('pop3', 'StayKuy Aceh', 'Aceh', 4.7, 1100000, 'assets/images/hotel1.jpg', 5.1801, 97.1507, 1200),
+        ('nearby1', 'StayKuy Tembung', 'Medan Tembung', 4.6, 1500000, 'assets/images/hotel1.jpg', 3.5952, 98.6722, 400),
+        ('nearby2', 'StayKuy Aceh', 'Banda Aceh', 4.4, 1000000, 'assets/images/hotel1.jpg', 5.5483, 95.3238, 1200),
+        ('nearby3', 'StayKuy Belawan', 'Belawan', 4.2, 700000, 'assets/images/hotel1.jpg', 3.7845, 98.6901, 950),
+        ('nearby4', 'StayKuy Marelan', 'Marelan', 4.1, 600000, 'assets/images/hotel1.jpg', 3.6521, 98.6367, 600)
+      `;
+      const seedFeatures = `
+        INSERT INTO hotel_features (hotel_id, aula, gym, spa, kolam) VALUES
+        ('exp1', 1, 0, 1, 1),
+        ('exp2', 0, 1, 0, 1),
+        ('exp3', 1, 1, 1, 2),
+        ('exp4', 0, 0, 0, 0),
+        ('exp5', 1, 1, 0, 0),
+        ('exp6', 2, 2, 1, 1),
+        ('pop1', 1, 0, 1, 1),
+        ('pop2', 1, 1, 0, 0),
+        ('pop3', 0, 0, 0, 0),
+        ('nearby1', 1, 0, 1, 1),
+        ('nearby2', 0, 0, 0, 0),
+        ('nearby3', 0, 0, 1, 0),
+        ('nearby4', 1, 1, 0, 0)
       `;
       await pool.query(seedHotels);
-      console.log('Hotel database seeded successfully.');
+      await pool.query(seedFeatures);
+      console.log('Hotel database and features seeded successfully.');
     }
 
     // Seeding users if empty
@@ -236,6 +275,168 @@ if (fs.existsSync(resolvedPath)) {
   console.warn(`Warning: Firebase service account key not found at ${resolvedPath}. Push notifications will run in mock/log mode.`);
 }
 
+// Function to automatically sync Firebase Auth and Firestore users to local MySQL
+async function syncFirebaseUsers() {
+  if (!firebaseApp) {
+    console.log('[Sync] Firebase Admin SDK is not initialized. Skipping automatic user synchronization.');
+    return;
+  }
+
+  console.log('[Sync] Automatic Firebase user synchronization started...');
+  try {
+    // 1. Fetch Firestore user profiles
+    const firestoreUsers = {};
+    try {
+      const db = admin.firestore();
+      const snapshot = await db.collection('users').get();
+      snapshot.forEach(doc => {
+        firestoreUsers[doc.id] = doc.data();
+      });
+      console.log(`[Sync] Fetched ${Object.keys(firestoreUsers).length} user profiles from Firestore.`);
+    } catch (fsErr) {
+      console.warn('[Sync] Failed to fetch user profiles from Firestore (checking rules/collections). Will rely on Firebase Auth data:', fsErr.message);
+    }
+
+    // 2. Fetch Firebase Auth users
+    const authUsers = [];
+    let nextPageToken;
+    try {
+      do {
+        const listUsersResult = await admin.auth().listUsers(1000, nextPageToken);
+        authUsers.push(...listUsersResult.users);
+        nextPageToken = listUsersResult.pageToken;
+      } while (nextPageToken);
+      console.log(`[Sync] Fetched ${authUsers.length} users from Firebase Authentication.`);
+    } catch (authErr) {
+      console.error('[Sync] Failed to fetch users from Firebase Auth:', authErr.message);
+      return; // If we can't list Auth users, abort sync
+    }
+
+    // Combine users. Keyed by uid.
+    const combinedUsers = {};
+
+    // First, populate from Firestore data
+    for (const uid of Object.keys(firestoreUsers)) {
+      const fsUser = firestoreUsers[uid];
+      
+      const parseDate = (val) => {
+        if (!val) return new Date();
+        if (typeof val.toDate === 'function') return val.toDate();
+        return new Date(val);
+      };
+
+      combinedUsers[uid] = {
+        uid: uid,
+        name: fsUser.name || fsUser.username || 'User ' + uid.substring(0, 5),
+        username: fsUser.username || null,
+        email: fsUser.email || `${uid}@unknown.com`,
+        email_verified_at: null,
+        phone: fsUser.phone || null,
+        gender: fsUser.gender || null,
+        photo_url: fsUser.photoUrl || null,
+        provider: fsUser.provider || 'password',
+        is_active: fsUser.isActive !== false ? 1 : 0,
+        is_blocked: fsUser.isBlocked === true ? 1 : 0,
+        created_at: parseDate(fsUser.createdAt),
+        updated_at: parseDate(fsUser.updatedAt)
+      };
+    }
+
+    // Then, merge/overwrite with Auth records
+    for (const authUser of authUsers) {
+      const uid = authUser.uid;
+      const provider = (authUser.providerData && authUser.providerData[0] && authUser.providerData[0].providerId) || 'password';
+      const emailVerifiedAt = authUser.emailVerified ? new Date() : null;
+      const createdAt = authUser.metadata && authUser.metadata.creationTime ? new Date(authUser.metadata.creationTime) : new Date();
+      const lastLoginAt = authUser.metadata && authUser.metadata.lastSignInTime ? new Date(authUser.metadata.lastSignInTime) : new Date();
+
+      if (combinedUsers[uid]) {
+        const existing = combinedUsers[uid];
+        existing.name = authUser.displayName || existing.name;
+        existing.email = authUser.email || existing.email;
+        existing.phone = authUser.phoneNumber || existing.phone;
+        existing.photo_url = authUser.photoURL || existing.photo_url;
+        existing.provider = provider !== 'password' ? provider : existing.provider;
+        if (emailVerifiedAt) {
+          existing.email_verified_at = emailVerifiedAt;
+        }
+        existing.created_at = createdAt || existing.created_at;
+      } else {
+        combinedUsers[uid] = {
+          uid: uid,
+          name: authUser.displayName || 'User ' + uid.substring(0, 5),
+          username: null,
+          email: authUser.email || `${uid}@unknown.com`,
+          email_verified_at: emailVerifiedAt,
+          phone: authUser.phoneNumber || null,
+          gender: null,
+          photo_url: authUser.photoURL || null,
+          provider: provider,
+          is_active: authUser.disabled ? 0 : 1,
+          is_blocked: authUser.disabled ? 1 : 0,
+          created_at: createdAt,
+          updated_at: lastLoginAt
+        };
+      }
+    }
+
+    // 3. Upsert into MySQL
+    let newCount = 0;
+    let updatedCount = 0;
+
+    for (const uid of Object.keys(combinedUsers)) {
+      const user = combinedUsers[uid];
+      const sql = `
+        INSERT INTO users (
+          uid, name, username, email, email_verified_at, 
+          phone, gender, photo_url, provider, 
+          is_active, is_blocked, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          name = VALUES(name),
+          username = COALESCE(VALUES(username), username),
+          email = VALUES(email),
+          email_verified_at = COALESCE(VALUES(email_verified_at), email_verified_at),
+          phone = COALESCE(VALUES(phone), phone),
+          gender = COALESCE(VALUES(gender), gender),
+          photo_url = COALESCE(VALUES(photo_url), photo_url),
+          provider = VALUES(provider),
+          is_active = VALUES(is_active),
+          is_blocked = VALUES(is_blocked),
+          updated_at = VALUES(updated_at)
+      `;
+
+      const values = [
+        user.uid,
+        user.name,
+        user.username,
+        user.email,
+        user.email_verified_at,
+        user.phone,
+        user.gender,
+        user.photo_url,
+        user.provider,
+        user.is_active,
+        user.is_blocked,
+        user.created_at,
+        user.updated_at
+      ];
+
+      const [result] = await pool.query(sql, values);
+      if (result.affectedRows === 1) {
+        newCount++;
+      } else if (result.affectedRows === 2) {
+        updatedCount++;
+      }
+    }
+
+    console.log(`[Sync] Synchronization completed! Synced ${newCount} new users, updated ${updatedCount} profiles in MySQL.`);
+  } catch (err) {
+    console.error('[Sync] Error during Firebase to MySQL sync:', err.message);
+  }
+}
+
+
 // ==========================================
 // REST API ENDPOINTS
 // ==========================================
@@ -244,23 +445,34 @@ if (fs.existsSync(resolvedPath)) {
 
 // Sync User (Registration or Google Sign-in Sync)
 app.post('/api/users', async (req, res) => {
-  const { uid, name, email, phone, photoUrl, provider } = req.body;
+  const { uid, name, email, phone, photoUrl, provider, username, gender } = req.body;
   if (!uid || !name || !email) {
     return res.status(400).json({ error: 'Missing required user fields' });
   }
 
   try {
     const sql = `
-      INSERT INTO users (uid, name, email, phone, photo_url, provider) 
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO users (uid, name, email, phone, photo_url, provider, username, gender) 
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE 
         name = VALUES(name),
         phone = COALESCE(VALUES(phone), phone),
         photo_url = COALESCE(VALUES(photo_url), photo_url),
         provider = VALUES(provider),
+        username = COALESCE(VALUES(username), username),
+        gender = COALESCE(VALUES(gender), gender),
         updated_at = CURRENT_TIMESTAMP
     `;
-    await pool.query(sql, [uid, name, email, phone || null, photoUrl || null, provider || 'password']);
+    await pool.query(sql, [
+      uid, 
+      name, 
+      email, 
+      phone || null, 
+      photoUrl || null, 
+      provider || 'password',
+      username || null,
+      gender || null
+    ]);
     
     // Fetch updated user to return
     const [rows] = await pool.query('SELECT * FROM users WHERE uid = ?', [uid]);
@@ -268,6 +480,46 @@ app.post('/api/users', async (req, res) => {
   } catch (err) {
     console.error('Error syncing user:', err.message);
     res.status(500).json({ error: 'Failed to sync user data to MySQL' });
+  }
+});
+
+// Upload Avatar (Base64 JPG Upload)
+app.post('/api/users/:uid/avatar', async (req, res) => {
+  const { uid } = req.params;
+  const { avatar } = req.body; // Expect base64-encoded image string
+
+  if (!avatar) {
+    return res.status(400).json({ error: 'Missing avatar data' });
+  }
+
+  try {
+    // Ensure uploads directory exists
+    const uploadsDir = path.join(__dirname, 'public', 'uploads', 'avatars');
+    if (!fs.existsSync(uploadsDir)) {
+      fs.mkdirSync(uploadsDir, { recursive: true });
+    }
+
+    // Strip metadata prefix if present (e.g. data:image/jpeg;base64,)
+    const base64Data = avatar.replace(/^data:image\/\w+;base64,/, "");
+    const buffer = Buffer.from(base64Data, 'base64');
+
+    // Generate path and write file
+    const fileName = `${uid}-${Date.now()}.jpg`;
+    const filePath = path.join(uploadsDir, fileName);
+    fs.writeFileSync(filePath, buffer);
+
+    const relativeUrl = `/uploads/avatars/${fileName}`;
+
+    // Update in MySQL
+    await pool.query('UPDATE users SET photo_url = ? WHERE uid = ?', [relativeUrl, uid]);
+
+    res.status(200).json({ 
+      success: true, 
+      photoUrl: relativeUrl 
+    });
+  } catch (err) {
+    console.error('Error saving avatar:', err.message);
+    res.status(500).json({ error: 'Failed to save avatar image file' });
   }
 });
 
@@ -329,6 +581,73 @@ app.put('/api/users/:uid/status', async (req, res) => {
   } catch (err) {
     console.error('Error updating user status:', err.message);
     res.status(500).json({ error: 'Failed to update user status' });
+  }
+});
+
+// --- HOTELS ---
+
+// Get Hotels with dynamic filtering and joins
+app.get('/api/hotels', async (req, res) => {
+  const { search, distance, minPrice, maxPrice, aula, gym, spa, kolam } = req.query;
+
+  try {
+    let sql = `
+      SELECT h.*, 
+             COALESCE(hf.aula, 0) as aula, 
+             COALESCE(hf.gym, 0) as gym, 
+             COALESCE(hf.spa, 0) as spa, 
+             COALESCE(hf.kolam, 0) as kolam
+      FROM hotels h
+      LEFT JOIN hotel_features hf ON h.id = hf.hotel_id
+      WHERE 1=1
+    `;
+    const params = [];
+
+    if (search) {
+      sql += " AND LOWER(h.name) LIKE ?";
+      params.push(`%${search.toLowerCase()}%`);
+    }
+
+    if (distance) {
+      sql += " AND h.distance <= ?";
+      params.push(Number(distance));
+    }
+
+    if (minPrice) {
+      sql += " AND h.price >= ?";
+      params.push(Number(minPrice));
+    }
+
+    if (maxPrice) {
+      sql += " AND h.price <= ?";
+      params.push(Number(maxPrice));
+    }
+
+    if (aula) {
+      sql += " AND COALESCE(hf.aula, 0) >= ?";
+      params.push(Number(aula));
+    }
+
+    if (gym) {
+      sql += " AND COALESCE(hf.gym, 0) >= ?";
+      params.push(Number(gym));
+    }
+
+    if (spa) {
+      sql += " AND COALESCE(hf.spa, 0) >= ?";
+      params.push(Number(spa));
+    }
+
+    if (kolam) {
+      sql += " AND COALESCE(hf.kolam, 0) >= ?";
+      params.push(Number(kolam));
+    }
+
+    const [rows] = await pool.query(sql, params);
+    res.status(200).json(rows);
+  } catch (err) {
+    console.error('Error fetching hotels:', err.message);
+    res.status(500).json({ error: 'Failed to fetch hotels list' });
   }
 });
 
@@ -786,6 +1105,20 @@ app.post('/api/payments/charge', async (req, res) => {
         "alfamart"
       ]
     };
+
+    // Determine callback URL base (prefer NGROK_URL env, fallback to dynamic request host)
+    let callbackUrlBase = process.env.NGROK_URL;
+    if (!callbackUrlBase && req.headers.host) {
+      const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+      callbackUrlBase = `${protocol}://${req.headers.host}`;
+    }
+
+    if (callbackUrlBase) {
+      parameter.callbacks = {
+        notification_url: `${callbackUrlBase.replace(/\/$/, '')}/api/payments/notification`
+      };
+      console.log(`Setting Midtrans notification URL dynamically: ${parameter.callbacks.notification_url}`);
+    }
 
     // 4. Request transaction Snap token from Midtrans
     const transaction = await midtransSnap.createTransaction(parameter);

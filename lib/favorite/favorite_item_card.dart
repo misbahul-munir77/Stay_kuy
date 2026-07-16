@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'favorite_item.dart';
 import '../main.dart';
 import '../hotel/hotel_detail_page.dart';
+import '../core/api_service.dart';
 
 class FavoriteItemCard extends StatelessWidget {
   final FavoriteItem item;
@@ -15,12 +16,25 @@ class FavoriteItemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Fix dead ngrok URLs for saved favorites
+    String displayUrl = item.imageUrl;
+    if (displayUrl.contains('/img/')) {
+      final parts = displayUrl.split('/img/');
+      displayUrl = '${ApiService.baseUrl}/img/${parts.last}';
+    } else if (displayUrl.startsWith('img/')) {
+      displayUrl = '${ApiService.baseUrl}/$displayUrl';
+    }
+
     return GestureDetector(
       onTap: () {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) => HotelDetailPage(hotel: item.toJson()),
+            builder: (context) {
+              final fixedItem = item.toJson();
+              fixedItem['imageUrl'] = displayUrl;
+              return HotelDetailPage(hotel: fixedItem);
+            },
           ),
         );
       },
@@ -56,23 +70,23 @@ class FavoriteItemCard extends StatelessWidget {
               child: SizedBox(
                 width: 90,
                 height: 90,
-                child: Image.asset(
-                  item.imageUrl,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) {
-                    // Placeholder if image not found
-                    return Container(
-                      color: Colors.grey.shade300,
-                      child: Center(
-                        child: Icon(
-                          Icons.hotel,
-                          size: 35,
-                          color: Colors.grey.shade400,
+                child: displayUrl.startsWith('http')
+                    ? Image.network(
+                        displayUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          color: Colors.grey.shade200,
+                          child: const Icon(Icons.hotel, color: Colors.grey, size: 30),
+                        ),
+                      )
+                    : Image.asset(
+                        item.imageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          color: Colors.grey.shade200,
+                          child: const Icon(Icons.hotel, color: Colors.grey, size: 30),
                         ),
                       ),
-                    );
-                  },
-                ),
               ),
             ),
           

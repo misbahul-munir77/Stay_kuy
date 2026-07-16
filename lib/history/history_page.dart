@@ -75,12 +75,14 @@ class _HistoryPageState extends State<HistoryPage> {
                                     ),
                                 ],
                               ),
-                              child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
                                 child: Text(
                                   tabs[index],
                                   style: TextStyle(
                                     color: isActive ? Colors.white : Colors.black54,
                                     fontWeight: FontWeight.w600,
+                                    fontSize: 13,
                                   ),
                                 ),
                               ),

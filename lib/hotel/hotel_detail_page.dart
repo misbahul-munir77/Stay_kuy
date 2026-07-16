@@ -6,6 +6,8 @@ import '../main.dart';
 import '../favorite/favorite_service.dart';
 import '../booking/booking_page.dart';
 import '../review/all_reviews_page.dart';
+import '../core/api_service.dart';
+import 'package:intl/intl.dart';
 import '../history/order_model.dart';
 
 class HotelDetailPage extends StatelessWidget {
@@ -40,6 +42,7 @@ class HotelDetailPage extends StatelessWidget {
 
     return OrderModel(
       id: 'ORD-${DateTime.now().millisecondsSinceEpoch}',
+      hotelId: hotel['id'] as String?,
       title: hotelName,
       date: DateFormat('dd MMM yyyy').format(DateTime.now()),
       status: 'Menunggu Pembayaran',
@@ -77,7 +80,7 @@ class HotelDetailPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = hotel['name'] as String;
     final location = hotel['location'] as String;
-    final rating = hotel['rating'] as double? ?? 4.0;
+    final rating = (hotel['rating'] as num?)?.toDouble() ?? 4.0;
     final price = hotel['price'] as int? ?? 1000000;
     final imageUrl = hotel['imageUrl'] as String? ?? 'assets/images/hotel1.jpg';
     
@@ -123,20 +126,35 @@ class HotelDetailPage extends StatelessWidget {
                           bottomLeft: Radius.circular(20),
                           bottomRight: Radius.circular(20),
                         ),
-                        child: Image.asset(
-                          imageUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) {
-                            return Container(
-                              color: Colors.grey.shade300,
-                              child: Icon(
-                                Icons.hotel,
-                                size: 60,
-                                color: Colors.grey.shade400,
+                        child: imageUrl.startsWith('http://') || imageUrl.startsWith('https://')
+                            ? Image.network(
+                                imageUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) {
+                                  return Container(
+                                    color: Colors.grey.shade300,
+                                    child: Icon(
+                                      Icons.hotel,
+                                      size: 60,
+                                      color: Colors.grey.shade400,
+                                    ),
+                                  );
+                                },
+                              )
+                            : Image.asset(
+                                imageUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) {
+                                  return Container(
+                                    color: Colors.grey.shade300,
+                                    child: Icon(
+                                      Icons.hotel,
+                                      size: 60,
+                                      color: Colors.grey.shade400,
+                                    ),
+                                  );
+                                },
                               ),
-                            );
-                          },
-                        ),
                       ),
                       // Gradient overlay untuk readability
                       Positioned(
@@ -361,14 +379,14 @@ class HotelDetailPage extends StatelessWidget {
                         mainAxisSpacing: 16,
                         childAspectRatio: 1.0,
                         children: [
-                          _buildAmenityItem(
+                           _buildAmenityItem(
                             icon: Icons.bed,
                             count: '400',
                             label: 'Ruang Kamar',
                           ),
                           _buildAmenityItem(
                             icon: Icons.account_balance,
-                            count: '2',
+                            count: (hotel['aula'] ?? 2).toString(),
                             label: 'Aula Utama',
                           ),
                           _buildAmenityItem(
@@ -378,7 +396,7 @@ class HotelDetailPage extends StatelessWidget {
                           ),
                           _buildAmenityItem(
                             icon: Icons.pool,
-                            count: '8',
+                            count: (hotel['kolam'] ?? 8).toString(),
                             label: 'Kolam Renang',
                           ),
                           _buildAmenityItem(
@@ -415,12 +433,12 @@ class HotelDetailPage extends StatelessWidget {
                           ),
                           _buildAmenityItem(
                             icon: Icons.spa,
-                            count: '2',
+                            count: (hotel['spa'] ?? 2).toString(),
                             label: 'Ruang Spa',
                           ),
                           _buildAmenityItem(
                             icon: Icons.fitness_center,
-                            count: '2',
+                            count: (hotel['gym'] ?? 2).toString(),
                             label: 'Ruang Gym',
                           ),
                         ],
@@ -548,9 +566,12 @@ class HotelDetailPage extends StatelessWidget {
                     Builder(
                       builder: (context) {
                         final String hotelId = hotel['id'] as String? ?? 'exp1';
+                        final double? dbLat = (hotel['latitude'] as num?)?.toDouble();
+                        final double? dbLng = (hotel['longitude'] as num?)?.toDouble();
+                        
                         final coords = hotelCoords[hotelId] ?? (3.5952, 98.6722);
-                        final double lat = coords.$1;
-                        final double lon = coords.$2;
+                        final double lat = dbLat ?? coords.$1;
+                        final double lon = dbLng ?? coords.$2;
                         final String mapUrl = 'https://static-maps.yandex.ru/1.x/?ll=$lon,$lat&size=600,300&z=15&l=map&pt=$lon,$lat,pm2blm';
 
                         return Padding(
@@ -688,68 +709,110 @@ class HotelDetailPage extends StatelessWidget {
                     const SizedBox(height: 24),
 
                     // Reviews Section
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Ulasan (89)',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.black87,
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => AllReviewsPage(
-                                    hotelId: hotel['id'] as String? ?? 'hotel1',
-                                    hotelName: name,
-                                    price: price,
+                    FutureBuilder<List<dynamic>>(
+                      future: ApiService.getHotelReviews(hotel['id'] as String? ?? 'hotel1'),
+                      builder: (context, snapshot) {
+                        final reviews = snapshot.data ?? [];
+                        final reviewCount = reviews.length;
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'Ulasan ($reviewCount)',
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.black87,
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
-                            child: Text(
-                              'Lihat Lebih Banyak',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: Colors.grey.shade600,
+                                  TextButton(
+                                    onPressed: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) => AllReviewsPage(
+                                            hotelId: hotel['id'] as String? ?? 'hotel1',
+                                            hotelName: name,
+                                            price: price,
+                                            order: _buildTempOrder(hotel),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    child: Text(
+                                      'Lihat Lebih Banyak',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: Colors.grey.shade600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _buildReviewCard(
-                              name: 'Elizabeth Putri',
-                              date: '30/Mei/2025',
-                              rating: 4.0,
-                              review:
-                                  'Luar biasa! pengalaman yang mengagumkan untuk memilih hotel ini! saya kemarin menginap selama 10 hari, dan saya benar-benar jatuh cinta. Tidak hanya fasilitas lengkap, tetapi juga premium!',
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: snapshot.connectionState == ConnectionState.waiting
+                                  ? const Center(
+                                      child: Padding(
+                                        padding: EdgeInsets.all(20.0),
+                                        child: CircularProgressIndicator(),
+                                      ),
+                                    )
+                                  : reviews.isEmpty
+                                      ? const Padding(
+                                          padding: EdgeInsets.all(16.0),
+                                          child: Text(
+                                            'Belum ada ulasan untuk hotel ini.',
+                                            style: TextStyle(color: Colors.grey),
+                                          ),
+                                        )
+                                      : Builder(
+                                          builder: (context) {
+                                            final displayReviews = reviews.take(2).toList();
+                                            return Row(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: displayReviews.map((reviewData) {
+                                                final user = reviewData['user'] ?? {};
+                                                final name = user['name'] ?? 'Pengguna';
+                                                final rating = (reviewData['rating'] as num?)?.toDouble() ?? 5.0;
+                                                final reviewText = reviewData['review_text'] ?? '';
+                                                final dateStr = reviewData['created_at'] ?? '';
+                                                
+                                                String formattedDate = dateStr;
+                                                try {
+                                                  if (dateStr.isNotEmpty) {
+                                                    formattedDate = DateFormat('dd/MMM/yyyy').format(DateTime.parse(dateStr));
+                                                  }
+                                                } catch (_) {}
+
+                                                return Expanded(
+                                                  child: Padding(
+                                                    padding: EdgeInsets.only(
+                                                        right: reviewData == displayReviews.last ? 0 : 12.0),
+                                                    child: _buildReviewCard(
+                                                      name: name,
+                                                      date: formattedDate,
+                                                      rating: rating,
+                                                      review: reviewText,
+                                                      avatarUrl: user['photo_url'],
+                                                    ),
+                                                  ),
+                                                );
+                                              }).toList(),
+                                            );
+                                          },
+                                        ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _buildReviewCard(
-                              name: 'Mohamed Salah',
-                              date: '28/Maret/2025',
-                              rating: 4.0,
-                              review:
-                                  'Saya hanya ingin bilang, ruangan gym di sini sangat mantap! semua alat tersedia, anda bisa olahraga kardio dan dengan berbagai alat di sini! saya juga suka dengan area parkir yang tidak jauh dari lobi, membuat pengunjung bisa keluar-masuk dengan mudah!',
-                            ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        );
+                      },
                     ),
 
                     const SizedBox(height: 100), // Space for button
@@ -815,20 +878,35 @@ class HotelDetailPage extends StatelessWidget {
           width: 70,
           height: 70,
           color: Colors.grey.shade300,
-          child: Image.asset(
-            imageUrl,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) {
-              return Container(
-                color: Colors.grey.shade300,
-                child: Icon(
-                  Icons.hotel,
-                  size: 24,
-                  color: Colors.grey.shade400,
+          child: imageUrl.startsWith('http://') || imageUrl.startsWith('https://')
+              ? Image.network(
+                  imageUrl,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) {
+                    return Container(
+                      color: Colors.grey.shade300,
+                      child: Icon(
+                        Icons.hotel,
+                        size: 24,
+                        color: Colors.grey.shade400,
+                      ),
+                    );
+                  },
+                )
+              : Image.asset(
+                  imageUrl,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) {
+                    return Container(
+                      color: Colors.grey.shade300,
+                      child: Icon(
+                        Icons.hotel,
+                        size: 24,
+                        color: Colors.grey.shade400,
+                      ),
+                    );
+                  },
                 ),
-              );
-            },
-          ),
         ),
       ),
     );
@@ -874,6 +952,7 @@ class HotelDetailPage extends StatelessWidget {
     required String date,
     required double rating,
     required String review,
+    String? avatarUrl,
   }) {
     return Container(
       padding: const EdgeInsets.all(12),
@@ -892,11 +971,16 @@ class HotelDetailPage extends StatelessWidget {
               CircleAvatar(
                 radius: 18,
                 backgroundColor: Colors.grey.shade300,
-                child: Icon(
-                  Icons.person,
-                  size: 18,
-                  color: Colors.grey.shade600,
-                ),
+                backgroundImage: avatarUrl != null && avatarUrl.startsWith('http')
+                    ? NetworkImage(avatarUrl)
+                    : const AssetImage('assets/images/Rectangle68.png') as ImageProvider,
+                child: avatarUrl == null
+                    ? Icon(
+                        Icons.person,
+                        size: 18,
+                        color: Colors.grey.shade600,
+                      )
+                    : null,
               ),
               const SizedBox(width: 8),
               Expanded(

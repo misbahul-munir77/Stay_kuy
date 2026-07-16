@@ -1,3 +1,5 @@
+import '../core/api_service.dart';
+
 class OrderModel {
   // 🆔 Identitas dan status pesanan
   final String id;
@@ -7,6 +9,7 @@ class OrderModel {
   final double total;
 
   // 🏨 Informasi tambahan (opsional)
+  final String? hotelId;
   final String? location;
   final String? roomType;
   final String image;
@@ -31,6 +34,7 @@ class OrderModel {
     required this.image,
 
     // optional
+    this.hotelId,
     this.location,
     this.roomType,
     this.guestName,
@@ -65,14 +69,23 @@ class OrderModel {
 
   // 🔄 Factory method untuk parsing dari JSON (kalau nanti ambil dari API)
   factory OrderModel.fromJson(Map<String, dynamic> json) {
+    String img = json['image'] ?? '';
+    if (img.contains('/img/')) {
+      final parts = img.split('/img/');
+      img = '${ApiService.baseUrl}/img/${parts.last}';
+    } else if (img.startsWith('img/')) {
+      img = '${ApiService.baseUrl}/$img';
+    }
+
     return OrderModel(
       id: json['id'] ?? '',
       title: json['title'] ?? '',
       date: json['date'] ?? _formatDbDate(json['created_at']),
       status: json['status'] ?? '',
       total: (json['total'] ?? 0).toDouble(),
-      image: json['image'] ?? '',
+      image: img,
 
+      hotelId: json['hotel_id'] ?? json['hotelId'],
       location: json['location'],
       roomType: json['roomType'] ?? json['room_type'],
       guestName: json['guestName'] ?? json['guest_name'],
@@ -95,6 +108,8 @@ class OrderModel {
       'status': status,
       'total': total,
       'image': image,
+      
+      'hotel_id': hotelId,
       'location': location,
       'roomType': roomType,
       'guestName': guestName,

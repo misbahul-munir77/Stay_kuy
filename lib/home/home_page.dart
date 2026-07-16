@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:provider/provider.dart';
 import '../main.dart';
+import '../core/api_service.dart';
 import '../favorite/favorite_service.dart';
 import '../favorite/favorite_item.dart';
 import '../notification/notification_page.dart';
 import '../hotel/hotel_detail_page.dart';
 import '../filter/filter.dart';
+import '../profile/profile_page.dart';
+import 'package:geolocator/geolocator.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -18,71 +21,72 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   late final TextEditingController _searchController;
   String _searchQuery = '';
+  Position? _currentPosition;
 
-  final List<_HotelData> _popularHotels = [
-    _HotelData(
-      id: 'pop1',
-      name: 'StayKuy Tembung',
-      location: 'Sabang',
-      rating: 4.9,
-      price: 1500000,
-      imageUrl: 'assets/images/hotel1.jpg',
-    ),
-    _HotelData(
-      id: 'pop2',
-      name: 'StayKuy Marela',
-      location: 'Marelan',
-      rating: 4.5,
-      price: 1200000,
-      imageUrl: 'assets/images/hotel1.jpg',
-    ),
-    _HotelData(
-      id: 'pop3',
-      name: 'StayKuy Aceh',
-      location: 'Aceh',
-      rating: 4.7,
-      price: 1100000,
-      imageUrl: 'assets/images/hotel1.jpg',
-    ),
+  final List<Map<String, dynamic>> _popularHotels = const [
+    {
+      'id': 'pop1',
+      'name': 'StayKuy Tembung',
+      'location': 'Sabang',
+      'rating': 4.9,
+      'price': 1500000,
+      'imageUrl': 'assets/images/hotel1.jpg',
+    },
+    {
+      'id': 'pop2',
+      'name': 'StayKuy Marela',
+      'location': 'Marelan',
+      'rating': 4.5,
+      'price': 1200000,
+      'imageUrl': 'assets/images/hotel1.jpg',
+    },
+    {
+      'id': 'pop3',
+      'name': 'StayKuy Aceh',
+      'location': 'Aceh',
+      'rating': 4.7,
+      'price': 1100000,
+      'imageUrl': 'assets/images/hotel1.jpg',
+    },
   ];
 
-  final List<_HotelData> _nearbyHotels = [
-    _HotelData(
-      id: 'nearby1',
-      name: 'StayKuy Tembung',
-      location: 'Medan Tembung',
-      rating: 4.6,
-      price: 1500000,
-      imageUrl: 'assets/images/hotel1.jpg',
-    ),
-    _HotelData(
-      id: 'nearby2',
-      name: 'StayKuy Aceh',
-      location: 'Banda Aceh',
-      rating: 4.4,
-      price: 1000000,
-      imageUrl: 'assets/images/hotel1.jpg',
-    ),
-    _HotelData(
-      id: 'nearby3',
-      name: 'StayKuy Belawan',
-      location: 'Belawan',
-      rating: 4.2,
-      price: 700000,
-      imageUrl: 'assets/images/hotel1.jpg',
-    ),
-    _HotelData(
-      id: 'nearby4',
-      name: 'StayKuy Marelan',
-      location: 'Marelan',
-      rating: 4.1,
-      price: 600000,
-      imageUrl: 'assets/images/hotel1.jpg',
-    ),
+  final List<Map<String, dynamic>> _nearbyHotels = const [
+    {
+      'id': 'nearby1',
+      'name': 'StayKuy Tembung',
+      'location': 'Medan Tembung',
+      'rating': 4.6,
+      'price': 1500000,
+      'imageUrl': 'assets/images/hotel1.jpg',
+    },
+    {
+      'id': 'nearby2',
+      'name': 'StayKuy Aceh',
+      'location': 'Banda Aceh',
+      'rating': 4.4,
+      'price': 1000000,
+      'imageUrl': 'assets/images/hotel1.jpg',
+    },
+    {
+      'id': 'nearby3',
+      'name': 'StayKuy Belawan',
+      'location': 'Belawan',
+      'rating': 4.2,
+      'price': 700000,
+      'imageUrl': 'assets/images/hotel1.jpg',
+    },
+    {
+      'id': 'nearby4',
+      'name': 'StayKuy Marelan',
+      'location': 'Marelan',
+      'rating': 4.1,
+      'price': 600000,
+      'imageUrl': 'assets/images/hotel1.jpg',
+    },
   ];
 
-  late final List<_HotelData> _searchableHotels;
   Map<String, dynamic>? _activeFilters;
+  List<Map<String, dynamic>> _hotels = [];
 
   static const Map<String, Map<String, int>> _mockHotelFeatures = {
     'exp1': {'aula': 1, 'gym': 0, 'spa': 1, 'kolam': 1, 'distance': 400},
@@ -152,11 +156,50 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _searchController = TextEditingController();
-    final Map<String, _HotelData> uniqueHotels = {
-      for (final hotel in [..._popularHotels, ..._nearbyHotels])
-        hotel.id: hotel,
-    };
-    _searchableHotels = uniqueHotels.values.toList();
+    _determinePosition();
+    
+    // Load favorites from API
+    Future.microtask(() {
+      if (mounted) {
+        Provider.of<FavoriteService>(context, listen: false).loadFavorites();
+      }
+    });
+  }
+
+  Future<void> _determinePosition() async {
+    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      _loadHotels();
+      return;
+    }
+
+    LocationPermission permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied) {
+        _loadHotels();
+        return;
+      }
+    }
+    
+    if (permission == LocationPermission.deniedForever) {
+      _loadHotels();
+      return;
+    }
+
+    try {
+      final position = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.medium);
+      if (mounted) {
+        setState(() {
+          _currentPosition = position;
+        });
+      }
+    } catch (e) {
+      debugPrint("Failed to get position: $e");
+    }
+    
+    // Call API after determining position (or failing to)
+    _loadHotels();
   }
 
   @override
@@ -165,24 +208,110 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
-  List<_HotelData> get _searchResults {
+  Future<void> _loadHotels() async {
+    
+    // Parse filter details
+    String? search = _searchQuery.isNotEmpty ? _searchQuery : null;
+    double? distance;
+    double? minPrice;
+    double? maxPrice;
+    int? aula;
+    int? gym;
+    int? spa;
+    int? kolam;
+
+    if (_activeFilters != null) {
+      final RangeValues? priceRange = _activeFilters!['priceRange'] as RangeValues?;
+      if (priceRange != null) {
+        minPrice = priceRange.start;
+        maxPrice = priceRange.end;
+      }
+      distance = _activeFilters!['distance'] as double?;
+      
+      final Map<String, dynamic>? features = _activeFilters!['features'] as Map<String, dynamic>?;
+      if (features != null) {
+        aula = int.tryParse(features['aula'] as String? ?? '');
+        gym = int.tryParse(features['gym'] as String? ?? '');
+        spa = int.tryParse(features['spa'] as String? ?? '');
+        kolam = int.tryParse(features['kolam'] as String? ?? '');
+      }
+    }
+
+    try {
+      final dbHotels = await ApiService.fetchHotels(
+        search: search,
+        distance: distance,
+        minPrice: minPrice,
+        maxPrice: maxPrice,
+        aula: aula,
+        gym: gym,
+        spa: spa,
+        kolam: kolam,
+        userLat: _currentPosition?.latitude,
+        userLng: _currentPosition?.longitude,
+      );
+
+      if (dbHotels.isNotEmpty) {
+        final normalized = dbHotels.map((h) {
+          final copy = Map<String, dynamic>.from(h);
+          copy['imageUrl'] = h['image_url'] ?? h['imageUrl'] ?? 'assets/images/hotel1.jpg';
+          return copy;
+        }).toList();
+
+        setState(() {
+          _hotels = normalized;
+        });
+        return;
+      } else {
+        setState(() {
+          _hotels = [];
+        });
+        return;
+      }
+    } catch (e) {
+      debugPrint('Failed to load hotels in home page: $e');
+      setState(() {
+        _hotels = [];
+      });
+    }
+  }
+
+  List<Map<String, dynamic>> get _filteredPopularHotels {
+    final pop = _hotels.where((hotel) => (hotel['rating'] as num? ?? 0) >= 4.5).toList();
+    pop.sort((a, b) => (b['rating'] as num).compareTo(a['rating'] as num));
+    return pop;
+  }
+
+  List<Map<String, dynamic>> get _filteredNearbyHotels {
+    final List<Map<String, dynamic>> nearby = List.from(_hotels);
+    
+    if (_currentPosition != null) {
+      for (var hotel in nearby) {
+        if (hotel['latitude'] != null && hotel['longitude'] != null) {
+          double dist = Geolocator.distanceBetween(
+            _currentPosition!.latitude, 
+            _currentPosition!.longitude,
+            (hotel['latitude'] as num).toDouble(),
+            (hotel['longitude'] as num).toDouble()
+          );
+          hotel['calculated_distance'] = dist;
+        } else {
+          hotel['calculated_distance'] = double.infinity;
+        }
+      }
+      nearby.sort((a, b) => (a['calculated_distance'] as double).compareTo(b['calculated_distance'] as double));
+    } else {
+      nearby.sort((a, b) => (a['distance'] as num? ?? 1000).compareTo(b['distance'] as num? ?? 1000));
+    }
+    
+    return nearby;
+  }
+
+  List<Map<String, dynamic>> get _searchResults {
     if (_searchQuery.isEmpty) return [];
     final query = _searchQuery.toLowerCase();
-    return _searchableHotels
-        .where((hotel) => hotel.name.toLowerCase().contains(query))
-        .where((hotel) => _matchesFilter(hotel.id, hotel.price, _activeFilters))
-        .toList();
-  }
-
-  List<_HotelData> get _filteredPopularHotels {
-    return _popularHotels
-        .where((hotel) => _matchesFilter(hotel.id, hotel.price, _activeFilters))
-        .toList();
-  }
-
-  List<_HotelData> get _filteredNearbyHotels {
-    return _nearbyHotels
-        .where((hotel) => _matchesFilter(hotel.id, hotel.price, _activeFilters))
+    return _hotels
+        .where((hotel) => (hotel['name'] as String).toLowerCase().contains(query))
         .toList();
   }
 
@@ -203,24 +332,12 @@ class _HomePageState extends State<HomePage> {
     return 'Rp. ${buffer.toString().split('').reversed.join()}';
   }
 
-  // Helper method untuk convert _HotelData ke Map untuk HotelDetailPage
-  Map<String, dynamic> _hotelDataToMap(_HotelData hotel) {
-    return {
-      'id': hotel.id,
-      'name': hotel.name,
-      'location': hotel.location,
-      'rating': hotel.rating,
-      'price': hotel.price,
-      'imageUrl': hotel.imageUrl,
-    };
-  }
-
   // Navigasi ke halaman detail hotel
-  void _navigateToHotelDetail(BuildContext context, _HotelData hotel) {
+  void _navigateToHotelDetail(BuildContext context, Map<String, dynamic> hotel) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => HotelDetailPage(hotel: _hotelDataToMap(hotel)),
+        builder: (context) => HotelDetailPage(hotel: hotel),
       ),
     );
   }
@@ -266,28 +383,38 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Colors.grey.shade300,
-                          width: 2,
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const ProfilePage(),
+                          ),
+                        ).then((_) => setState(() {}));
+                      },
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.grey.shade300,
+                            width: 2,
+                          ),
                         ),
-                      ),
-                      child: ClipOval(
-                        child: (photoUrl != null && photoUrl.isNotEmpty)
-                            ? Image.network(
-                                photoUrl,
-                                width: 36,
-                                height: 36,
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) {
-                                  return _buildGmailStyleAvatar(initial);
-                                },
-                              )
-                            : _buildGmailStyleAvatar(initial),
+                        child: ClipOval(
+                          child: (photoUrl != null && photoUrl.isNotEmpty)
+                              ? Image.network(
+                                  photoUrl,
+                                  width: 36,
+                                  height: 36,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (context, error, stackTrace) {
+                                    return _buildGmailStyleAvatar(initial);
+                                  },
+                                )
+                              : _buildGmailStyleAvatar(initial),
+                        ),
                       ),
                     ),
                   ],
@@ -333,6 +460,7 @@ class _HomePageState extends State<HomePage> {
                             setState(() {
                               _searchQuery = value;
                             });
+                            _loadHotels();
                           },
                           decoration: InputDecoration(
                             hintText: 'Cari Tempat',
@@ -367,6 +495,7 @@ class _HomePageState extends State<HomePage> {
                           setState(() {
                             _activeFilters = result;
                           });
+                          _loadHotels();
                         }
                       },
                       child: Container(
@@ -433,7 +562,7 @@ class _HomePageState extends State<HomePage> {
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       itemBuilder: (context, index) {
                         final hotel = results[index];
-                        final isFavorite = favoriteService.isFavorite(hotel.id);
+                        final isFavorite = favoriteService.isFavorite(hotel['id'] as String);
 
                         return _SearchResultCard(
                           context: context,
@@ -497,7 +626,7 @@ class _HomePageState extends State<HomePage> {
                       separatorBuilder: (_, __) => const SizedBox(width: 12),
                       itemBuilder: (context, index) {
                         final hotel = list[index];
-                        final isFavorite = favoriteService.isFavorite(hotel.id);
+                        final isFavorite = favoriteService.isFavorite(hotel['id'] as String);
                         return _buildPopularHotelCard(
                           context: context,
                           hotel: hotel,
@@ -557,7 +686,7 @@ class _HomePageState extends State<HomePage> {
                       separatorBuilder: (_, __) => const SizedBox(width: 10),
                       itemBuilder: (context, index) {
                         final hotel = list[index];
-                        final isFavorite = favoriteService.isFavorite(hotel.id);
+                        final isFavorite = favoriteService.isFavorite(hotel['id'] as String);
 
                         return _buildNearbyHotelCard(
                           context: context,
@@ -576,7 +705,7 @@ class _HomePageState extends State<HomePage> {
                 },
               ),
 
-              const SizedBox(height: 100), // Space for bottom nav
+              const SizedBox(height: 130), // Increased space for bottom nav
             ],
           ),
         ),
@@ -599,22 +728,67 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _buildHotelImage(String imageUrl, {double? width, double? height, BoxFit fit = BoxFit.cover, double iconSize = 40}) {
+    if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
+      return Image.network(
+        imageUrl,
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (context, error, stackTrace) {
+          return Container(
+            color: Colors.grey.shade300,
+            child: Icon(
+              Icons.hotel,
+              size: iconSize,
+              color: Colors.grey.shade400,
+            ),
+          );
+        },
+      );
+    } else {
+      return Image.asset(
+        imageUrl,
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (context, error, stackTrace) {
+          return Container(
+            color: Colors.grey.shade300,
+            child: Icon(
+              Icons.hotel,
+              size: iconSize,
+              color: Colors.grey.shade400,
+            ),
+          );
+        },
+      );
+    }
+  }
+
   void _handleFavoriteToggle(
     FavoriteService favoriteService,
-    _HotelData hotel,
+    Map<String, dynamic> hotel,
     bool isFavorite,
   ) {
+    final hotelId = hotel['id'] as String;
+    final name = hotel['name'] as String;
+    final location = hotel['location'] as String;
+    final rating = (hotel['rating'] as num?)?.toDouble() ?? 4.0;
+    final price = (hotel['price'] as num?)?.toInt() ?? 1000000;
+    final imageUrl = hotel['imageUrl'] as String? ?? 'assets/images/hotel1.jpg';
+
     if (isFavorite) {
-      favoriteService.removeFavorite(hotel.id);
+      favoriteService.removeFavorite(hotelId);
     } else {
       favoriteService.addFavorite(
         FavoriteItem(
-          id: hotel.id,
-          name: hotel.name,
-          location: hotel.location,
-          rating: hotel.rating,
-          price: hotel.price,
-          imageUrl: hotel.imageUrl,
+          id: hotelId,
+          name: name,
+          location: location,
+          rating: rating,
+          price: price,
+          imageUrl: imageUrl,
         ),
       );
     }
@@ -622,10 +796,15 @@ class _HomePageState extends State<HomePage> {
 
   Widget _buildPopularHotelCard({
     required BuildContext context,
-    required _HotelData hotel,
+    required Map<String, dynamic> hotel,
     required bool isFavorite,
     required VoidCallback onFavoriteToggle,
   }) {
+    final name = hotel['name'] as String? ?? '';
+    final location = hotel['location'] as String? ?? '';
+    final rating = (hotel['rating'] as num?)?.toDouble() ?? 4.0;
+    final imageUrl = hotel['imageUrl'] as String? ?? 'assets/images/hotel1.jpg';
+
     return GestureDetector(
       onTap: () => _navigateToHotelDetail(context, hotel),
       child: Container(
@@ -649,20 +828,7 @@ class _HomePageState extends State<HomePage> {
                 width: double.infinity,
                 height: double.infinity,
                 color: Colors.grey.shade300,
-                child: Image.asset(
-                  hotel.imageUrl,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      color: Colors.grey.shade300,
-                      child: Icon(
-                        Icons.hotel,
-                        size: 60,
-                        color: Colors.grey.shade400,
-                      ),
-                    );
-                  },
-                ),
+                child: _buildHotelImage(imageUrl, iconSize: 60),
               ),
               // Gradient overlay
               Positioned(
@@ -699,7 +865,7 @@ class _HomePageState extends State<HomePage> {
                           Icon(Icons.star, color: Colors.amber, size: 16),
                           const SizedBox(width: 3),
                           Text(
-                            hotel.rating.toString(),
+                            rating.toString(),
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 14,
@@ -710,7 +876,7 @@ class _HomePageState extends State<HomePage> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        hotel.name,
+                        name,
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 15,
@@ -727,7 +893,7 @@ class _HomePageState extends State<HomePage> {
                           ),
                           const SizedBox(width: 3),
                           Text(
-                            hotel.location,
+                            location,
                             style: TextStyle(
                               color: Colors.white.withOpacity(0.9),
                               fontSize: 12,
@@ -769,11 +935,15 @@ class _HomePageState extends State<HomePage> {
 
   Widget _buildNearbyHotelCard({
     required BuildContext context,
-    required _HotelData hotel,
+    required Map<String, dynamic> hotel,
     required bool isFavorite,
     required String Function(int) formatPrice,
     required VoidCallback onFavoriteToggle,
   }) {
+    final name = hotel['name'] as String? ?? '';
+    final price = (hotel['price'] as num?)?.toInt() ?? 1000000;
+    final imageUrl = hotel['imageUrl'] as String? ?? 'assets/images/hotel1.jpg';
+
     return GestureDetector(
       onTap: () => _navigateToHotelDetail(context, hotel),
       child: Container(
@@ -792,28 +962,15 @@ class _HomePageState extends State<HomePage> {
         child: Row(
           children: [
             // Thumbnail Image
-            ClipRRect(
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(10),
-                bottomLeft: Radius.circular(10),
-              ),
-              child: Container(
-                width: 80,
-                height: 100,
-                color: Colors.grey.shade300,
-                child: Image.asset(
-                  hotel.imageUrl,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      color: Colors.grey.shade300,
-                      child: Icon(
-                        Icons.hotel,
-                        size: 30,
-                        color: Colors.grey.shade400,
-                      ),
-                    );
-                  },
+            Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  width: 84,
+                  height: 84,
+                  color: Colors.grey.shade300,
+                  child: _buildHotelImage(imageUrl, iconSize: 30),
                 ),
               ),
             ),
@@ -829,7 +986,7 @@ class _HomePageState extends State<HomePage> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
-                      hotel.name,
+                      name,
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 14,
@@ -838,7 +995,7 @@ class _HomePageState extends State<HomePage> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      formatPrice(hotel.price),
+                      formatPrice(price),
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 15,
@@ -875,7 +1032,7 @@ class _HomePageState extends State<HomePage> {
 
 class _SearchResultCard extends StatelessWidget {
   final BuildContext context;
-  final _HotelData hotel;
+  final Map<String, dynamic> hotel;
   final bool isFavorite;
   final String Function(int) formatPrice;
   final VoidCallback onToggleFavorite;
@@ -888,28 +1045,61 @@ class _SearchResultCard extends StatelessWidget {
     required this.onToggleFavorite,
   });
 
-  Map<String, dynamic> _hotelDataToMap(_HotelData hotel) {
-    return {
-      'id': hotel.id,
-      'name': hotel.name,
-      'location': hotel.location,
-      'rating': hotel.rating,
-      'price': hotel.price,
-      'imageUrl': hotel.imageUrl,
-    };
-  }
-
   void _navigateToHotelDetail() {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => HotelDetailPage(hotel: _hotelDataToMap(hotel)),
+        builder: (context) => HotelDetailPage(hotel: hotel),
       ),
     );
   }
 
+  Widget _buildHotelImage(String imageUrl, {double? width, double? height, BoxFit fit = BoxFit.cover, double iconSize = 40}) {
+    if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
+      return Image.network(
+        imageUrl,
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (context, error, stackTrace) {
+          return Container(
+            color: Colors.grey.shade300,
+            child: Icon(
+              Icons.hotel,
+              size: iconSize,
+              color: Colors.grey.shade400,
+            ),
+          );
+        },
+      );
+    } else {
+      return Image.asset(
+        imageUrl,
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (context, error, stackTrace) {
+          return Container(
+            color: Colors.grey.shade300,
+            child: Icon(
+              Icons.hotel,
+              size: iconSize,
+              color: Colors.grey.shade400,
+            ),
+          );
+        },
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final name = hotel['name'] as String? ?? '';
+    final location = hotel['location'] as String? ?? '';
+    final rating = (hotel['rating'] as num?)?.toDouble() ?? 4.0;
+    final price = (hotel['price'] as num?)?.toInt() ?? 1000000;
+    final imageUrl = hotel['imageUrl'] as String? ?? 'assets/images/hotel1.jpg';
+
     return GestureDetector(
       onTap: _navigateToHotelDetail,
       child: Container(
@@ -936,13 +1126,7 @@ class _SearchResultCard extends StatelessWidget {
                 width: 80,
                 height: 90,
                 color: Colors.grey.shade200,
-                child: Image.asset(
-                  hotel.imageUrl,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) {
-                    return Icon(Icons.hotel, color: Colors.grey.shade400);
-                  },
-                ),
+                child: _buildHotelImage(imageUrl, iconSize: 30),
               ),
             ),
             Expanded(
@@ -955,7 +1139,7 @@ class _SearchResultCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      hotel.name,
+                      name,
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
@@ -972,7 +1156,7 @@ class _SearchResultCard extends StatelessWidget {
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
-                            hotel.location,
+                            location,
                             style: TextStyle(
                               color: Colors.grey.shade600,
                               fontSize: 12,
@@ -992,7 +1176,7 @@ class _SearchResultCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          hotel.rating.toString(),
+                          rating.toString(),
                           style: const TextStyle(
                             fontWeight: FontWeight.w600,
                             fontSize: 13,
@@ -1000,7 +1184,7 @@ class _SearchResultCard extends StatelessWidget {
                         ),
                         const Spacer(),
                         Text(
-                          formatPrice(hotel.price),
+                          formatPrice(price),
                           style: TextStyle(
                             color: MyApp.primaryBlue,
                             fontWeight: FontWeight.bold,
@@ -1024,22 +1208,4 @@ class _SearchResultCard extends StatelessWidget {
       ),
     );
   }
-}
-
-class _HotelData {
-  final String id;
-  final String name;
-  final String location;
-  final double rating;
-  final int price;
-  final String imageUrl;
-
-  const _HotelData({
-    required this.id,
-    required this.name,
-    required this.location,
-    required this.rating,
-    required this.price,
-    required this.imageUrl,
-  });
 }

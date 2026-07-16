@@ -1,132 +1,120 @@
 import 'package:flutter/material.dart';
 import '../booking/booking_page.dart';
+import '../core/api_service.dart';
+import 'package:intl/intl.dart';
+import '../history/order_model.dart';
 
 class AllReviewsPage extends StatelessWidget {
   final String hotelId;
   final String hotelName;
   final int price;
+  final OrderModel? order;
 
   const AllReviewsPage({
     super.key,
     required this.hotelId,
     required this.hotelName,
     required this.price,
+    this.order,
   });
 
   @override
   Widget build(BuildContext context) {
-    // Sample review data
-    final reviews = [
-      _ReviewData(
-        name: 'Stewart',
-        avatar: 'assets/images/Rectangle68.png',
-        rating: 5.0,
-        date: '18/Maret/2025',
-        review:
-            'Hotel paling lengkap! Fasilitas bagus dan kamar nyaman. Cocok untuk keluarga kecil seperti kami. Pelayanan juga ramah dan responsif. Recommended!',
-      ),
-      _ReviewData(
-        name: 'Mohamed Salah',
-        avatar: 'assets/images/Rectangle68.png',
-        rating: 4.0,
-        date: '28/Maret/2025',
-        review:
-            'Saya hanya ingin bilang, ruangan gym di sini sangat mantap! semua alat tersedia, anda bisa olahraga kardio dan dengan berbagai alat di sini! saya juga suka dengan area parkir yang tidak jauh dari lobi, membuat pengunjung bisa keluar-masuk dengan mudah!',
-      ),
-      _ReviewData(
-        name: 'Elizabeth Putri',
-        avatar: 'assets/images/Rectangle68.png',
-        rating: 5.0,
-        date: '30/Mei/2025',
-        review:
-            'Luar biasa! pengalaman yang mengagumkan untuk memilih hotel ini! saya kemarin menginap selama 10 hari, dan saya benar-benar jatuh cinta. Tidak hanya fasilitas lengkap, tetapi juga premium!',
-      ),
-      _ReviewData(
-        name: 'Ahmad Rizki',
-        avatar: 'assets/images/Rectangle68.png',
-        rating: 5.0,
-        date: '15/April/2025',
-        review:
-            'Kolam renang infinity-nya sangat indah! Pemandangan dari kamar juga memukau. Sarapan pagi sangat lengkap dengan berbagai pilihan. Staff sangat membantu dan profesional.',
-      ),
-      _ReviewData(
-        name: 'Siti Nurhaliza',
-        avatar: 'assets/images/Rectangle68.png',
-        rating: 4.0,
-        date: '22/Mei/2025',
-        review:
-            'Spa treatment-nya sangat recommended! Setelah seharian jalan-jalan, spa di sini benar-benar melegakan. Ruangan juga bersih dan nyaman. Hanya saja WiFi kadang agak lambat.',
-      ),
-      _ReviewData(
-        name: 'Budi Santoso',
-        avatar: 'assets/images/Rectangle68.png',
-        rating: 5.0,
-        date: '10/Juni/2025',
-        review:
-            'Perfect untuk staycation! Lokasi strategis, dekat dengan pusat perbelanjaan. Kamar suite-nya sangat luas dengan view yang bagus. Breakfast buffet sangat beragam dan enak.',
-      ),
-    ];
-
-    // Calculate average rating
-    final averageRating = reviews.fold<double>(
-          0.0,
-          (sum, review) => sum + review.rating,
-        ) /
-        reviews.length;
-
-    // Calculate rating distribution
-    final ratingDistribution = <int, int>{
-      5: reviews.where((r) => r.rating == 5.0).length,
-      4: reviews.where((r) => r.rating == 4.0).length,
-      3: reviews.where((r) => r.rating == 3.0).length,
-      2: reviews.where((r) => r.rating == 2.0).length,
-      1: reviews.where((r) => r.rating == 1.0).length,
-    };
-
-    final totalReviews = reviews.length;
-    final maxCount = ratingDistribution.values.reduce((a, b) => a > b ? a : b);
-
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: Column(
-          children: [
-            // Header
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => Navigator.pop(context),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade200,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.arrow_back,
-                        color: Colors.black87,
-                      ),
-                    ),
-                  ),
-                  const Expanded(
-                    child: Center(
-                      child: Text(
-                        'Semua Ulasan',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black87,
+        child: FutureBuilder<List<dynamic>>(
+          future: ApiService.getHotelReviews(hotelId),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+
+            final dynamicReviews = snapshot.data ?? [];
+            final reviews = dynamicReviews.map((reviewData) {
+              final user = reviewData['user'] ?? {};
+              final name = user['name'] ?? 'Pengguna';
+              final rating = (reviewData['rating'] as num?)?.toDouble() ?? 5.0;
+              final reviewText = reviewData['review_text'] ?? '';
+              final dateStr = reviewData['created_at'] ?? '';
+              
+              String formattedDate = dateStr;
+              try {
+                if (dateStr.isNotEmpty) {
+                  formattedDate = DateFormat('dd/MMM/yyyy').format(DateTime.parse(dateStr));
+                }
+              } catch (_) {}
+
+              return _ReviewData(
+                name: name,
+                avatar: user['photo_url'] ?? 'assets/images/Rectangle68.png',
+                rating: rating,
+                date: formattedDate,
+                review: reviewText,
+              );
+            }).toList();
+
+            double averageRating = 0.0;
+            if (reviews.isNotEmpty) {
+              averageRating = reviews.fold<double>(
+                0.0,
+                (sum, review) => sum + review.rating,
+              ) / reviews.length;
+            }
+
+            final ratingDistribution = <int, int>{
+              5: reviews.where((r) => r.rating >= 4.5).length,
+              4: reviews.where((r) => r.rating >= 3.5 && r.rating < 4.5).length,
+              3: reviews.where((r) => r.rating >= 2.5 && r.rating < 3.5).length,
+              2: reviews.where((r) => r.rating >= 1.5 && r.rating < 2.5).length,
+              1: reviews.where((r) => r.rating < 1.5).length,
+            };
+
+            final totalReviews = reviews.length;
+            int maxCount = 0;
+            if (ratingDistribution.isNotEmpty) {
+              maxCount = ratingDistribution.values.reduce((a, b) => a > b ? a : b);
+            }
+            if (maxCount == 0) maxCount = 1; // Prevent division by zero
+
+            return Column(
+              children: [
+                // Header
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        onTap: () => Navigator.pop(context),
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade200,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.arrow_back,
+                            color: Colors.black87,
+                          ),
                         ),
                       ),
-                    ),
+                      const Expanded(
+                        child: Center(
+                          child: Text(
+                            'Semua Ulasan',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black87,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 40), // Balance for back button
+                    ],
                   ),
-                  const SizedBox(width: 40), // Balance for back button
-                ],
-              ),
-            ),
+                ),
 
             // Rating Summary Section
             Container(
@@ -281,6 +269,7 @@ class AllReviewsPage extends StatelessWidget {
                       context,
                       MaterialPageRoute(
                         builder: (context) => BookingPage(
+                          order: order,
                           hotelPrice: price.toDouble(),
                         ),
                       ),
@@ -309,9 +298,11 @@ class AllReviewsPage extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
+        );
+      },
+    ),
+  ),
+);
   }
 
   Widget _buildReviewCard(_ReviewData review) {
@@ -335,37 +326,19 @@ class AllReviewsPage extends StatelessWidget {
           Row(
             children: [
               // Avatar
-              Container(
-                width: 50,
-                height: 50,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(25),
-                  color: Colors.grey.shade200,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.1),
-                      blurRadius: 4,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(25),
-                  child: Image.asset(
-                    review.avatar,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) {
-                      return Container(
-                        color: Colors.grey.shade300,
-                        child: Icon(
-                          Icons.person,
-                          color: Colors.grey.shade600,
-                          size: 30,
-                        ),
-                      );
-                    },
-                  ),
-                ),
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: Colors.grey.shade300,
+                backgroundImage: review.avatar.startsWith('http')
+                    ? NetworkImage(review.avatar)
+                    : const AssetImage('assets/images/Rectangle68.png') as ImageProvider,
+                child: !review.avatar.startsWith('http')
+                    ? Icon(
+                        Icons.person,
+                        size: 20,
+                        color: Colors.grey.shade600,
+                      )
+                    : null,
               ),
               const SizedBox(width: 12),
               // Name and Rating

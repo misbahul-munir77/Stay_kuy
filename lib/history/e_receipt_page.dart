@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import 'order_model.dart';
 import '../core/api_service.dart';
 
@@ -107,26 +108,43 @@ class _EReceiptPageState extends State<EReceiptPage> {
                               children: [
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(10),
-                                  child: Image.asset(
-                                    (order.image.isNotEmpty)
-                                        ? order.image
-                                        : 'assets/images/hotel1.jpg',
-                                    height: 70,
-                                    width: 70,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (context, error, stackTrace) {
-                                      return Container(
-                                        height: 70,
-                                        width: 70,
-                                        color: Colors.grey.shade300,
-                                        child: Icon(
-                                          Icons.hotel,
-                                          size: 30,
-                                          color: Colors.grey.shade400,
+                                  child: order.image.startsWith('http')
+                                      ? Image.network(
+                                          order.image,
+                                          height: 70,
+                                          width: 70,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (context, error, stackTrace) {
+                                            return Container(
+                                              height: 70,
+                                              width: 70,
+                                              color: Colors.grey.shade300,
+                                              child: Icon(
+                                                Icons.hotel,
+                                                size: 30,
+                                                color: Colors.grey.shade400,
+                                              ),
+                                            );
+                                          },
+                                        )
+                                      : Image.asset(
+                                          order.image.isNotEmpty ? order.image : 'assets/images/hotel1.jpg',
+                                          height: 70,
+                                          width: 70,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (context, error, stackTrace) {
+                                            return Container(
+                                              height: 70,
+                                              width: 70,
+                                              color: Colors.grey.shade300,
+                                              child: Icon(
+                                                Icons.hotel,
+                                                size: 30,
+                                                color: Colors.grey.shade400,
+                                              ),
+                                            );
+                                          },
                                         ),
-                                      );
-                                    },
-                                  ),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
@@ -189,20 +207,23 @@ class _EReceiptPageState extends State<EReceiptPage> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 _buildDateInfo("Check in", order.checkIn ?? "-"),
-                                Column(
-                                  children: [
-                                    const Icon(Icons.nights_stay,
-                                        color: Color(0xFF009BEB), size: 20),
-                                    Text(
-                                      order.duration != null && order.duration!.isNotEmpty
-                                          ? order.duration!
-                                          : '0 Malam',
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w600),
-                                    ),
-                                  ],
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  child: Column(
+                                    children: [
+                                      const Icon(Icons.nights_stay,
+                                          color: Color(0xFF009BEB), size: 20),
+                                      Text(
+                                        order.duration != null && order.duration!.isNotEmpty
+                                            ? order.duration!
+                                            : '0 Malam',
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w600),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                _buildDateInfo("Check out", order.checkOut ?? "-"),
+                                _buildDateInfo("Check out", order.checkOut ?? "-", alignRight: true),
                               ],
                             ),
 
@@ -323,15 +344,33 @@ class _EReceiptPageState extends State<EReceiptPage> {
     );
   }
 
-  Widget _buildDateInfo(String label, String date) {
-    return Column(
-      children: [
-        Text(label, style: const TextStyle(fontSize: 13, color: Colors.grey)),
-        const SizedBox(height: 4),
-        Text(date,
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-      ],
+  Widget _buildDateInfo(String label, String date, {bool alignRight = false}) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: alignRight ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 13, color: Colors.grey)),
+          const SizedBox(height: 4),
+          Text(
+            _formatDate(date),
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
     );
+  }
+
+  String _formatDate(String? dateStr) {
+    if (dateStr == null || dateStr.isEmpty || dateStr == '-') return '-';
+    try {
+      final parsed = DateTime.parse(dateStr);
+      return DateFormat('dd MMM yyyy').format(parsed);
+    } catch (e) {
+      if (dateStr.length >= 10) return dateStr.substring(0, 10);
+      return dateStr;
+    }
   }
 
   Widget _infoRow(String title, String value) {

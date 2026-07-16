@@ -259,6 +259,7 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
 
     final successfulOrder = OrderModel(
       id: widget.order.id,
+      hotelId: widget.order.hotelId,
       title: widget.order.title,
       date: widget.order.date,
       status: 'Sukses',
@@ -948,7 +949,7 @@ class PaymentSuccessPage extends StatelessWidget {
                             onPressed: () {
                               Navigator.pushAndRemoveUntil(
                                 context,
-                                MaterialPageRoute(builder: (context) => const HomePage()),
+                                MaterialPageRoute(builder: (context) => const MainNavigator()),
                                 (route) => false,
                               );
                             },

@@ -2,21 +2,60 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../history/order_model.dart';
 
 class ApiService {
   ApiService._();
 
-  // Returns the API base URL based on platform/environment
-  static String get baseUrl {
-    if (kIsWeb) {
-      return 'http://localhost:3000';
-    }
-    // Android physical devices and emulators can access the host PC via its local network IP
+  static String _baseUrl = 'https://reckless-left-silver.ngrok-free.dev';
+
+  static String get baseUrl => _baseUrl;
+
+  static Map<String, String> get _headers => {
+        'Content-Type': 'application/json',
+        'ngrok-skip-browser-warning': '69420',
+      };
+
+  // Initialize base URL from SharedPreferences or default fallback
+  static Future<void> init() async {
     try {
-      return Platform.isAndroid ? 'http://10.223.188.241:3000' : 'http://localhost:3000';
-    } catch (_) {
-      return 'http://localhost:3000';
+      final prefs = await SharedPreferences.getInstance();
+      final customUrl = prefs.getString('custom_base_url');
+      if (customUrl != null && customUrl.isNotEmpty) {
+        String url = customUrl.trim();
+        if (url.endsWith('/')) url = url.substring(0, url.length - 1);
+        _baseUrl = url;
+        debugPrint('Loaded custom API baseUrl: $_baseUrl');
+        return;
+      }
+    } catch (e) {
+      debugPrint('Error loading custom base URL: $e');
+    }
+    try {
+      if (kIsWeb) {
+        _baseUrl = 'https://reckless-left-silver.ngrok-free.dev';
+      } else {
+        // Fallback depending on platform
+        _baseUrl = 'https://reckless-left-silver.ngrok-free.dev';
+      }
+    } catch (e) {
+      debugPrint('Error setting platform default URL: $e');
+    }
+    debugPrint('Using default API baseUrl: $_baseUrl');
+  }
+
+  // Update base URL dynamically
+  static Future<void> setBaseUrl(String newUrl) async {
+    newUrl = newUrl.trim();
+    if (newUrl.endsWith('/')) newUrl = newUrl.substring(0, newUrl.length - 1);
+    _baseUrl = newUrl;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('custom_base_url', _baseUrl);
+      debugPrint('Saved new API baseUrl: $_baseUrl');
+    } catch (e) {
+      debugPrint('Error saving custom base URL: $e');
     }
   }
 
@@ -28,12 +67,14 @@ class ApiService {
     String? phone,
     String? photoUrl,
     required String provider,
+    String? username,
+    String? gender,
   }) async {
     final url = Uri.parse('$baseUrl/api/users');
     try {
       final response = await http.post(
         url,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers,
         body: jsonEncode({
           'uid': uid,
           'name': name,
@@ -41,6 +82,8 @@ class ApiService {
           'phone': phone,
           'photoUrl': photoUrl,
           'provider': provider,
+          'username': username,
+          'gender': gender,
         }),
       ).timeout(const Duration(seconds: 3));
 
@@ -57,6 +100,31 @@ class ApiService {
     }
   }
 
+  /// Uploads a Base64-encoded avatar image to MySQL backend
+  static Future<String?> uploadAvatar({
+    required String uid,
+    required String base64Image,
+  }) async {
+    final url = Uri.parse('$baseUrl/api/users/$uid/avatar');
+    try {
+      final response = await http.post(
+        url,
+        headers: _headers,
+        body: jsonEncode({'avatar': base64Image}),
+      ).timeout(const Duration(seconds: 8));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data['photoUrl'] as String?;
+      } else {
+        debugPrint('Failed to upload avatar: ${response.statusCode} - ${response.body}');
+      }
+    } catch (e) {
+      debugPrint('Error uploading avatar: $e');
+    }
+    return null;
+  }
+
   /// Updates the FCM token for a user in the MySQL database
   static Future<bool> updateFcmToken({
     required String uid,
@@ -66,7 +134,7 @@ class ApiService {
     try {
       final response = await http.post(
         url,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers,
         body: jsonEncode({'token': token}),
       ).timeout(const Duration(seconds: 3));
 
@@ -83,11 +151,28 @@ class ApiService {
     }
   }
 
+  /// Fetches reviews for a specific hotel from MySQL
+  static Future<List<dynamic>> getHotelReviews(String hotelId) async {
+    final url = Uri.parse('$baseUrl/api/hotels/$hotelId/reviews');
+    try {
+      final response = await http.get(url, headers: _headers).timeout(const Duration(seconds: 3));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data['data'] as List<dynamic>;
+      } else {
+        debugPrint('Failed to get hotel reviews: ${response.statusCode}');
+      }
+    } catch (e) {
+      debugPrint('Error getting hotel reviews: $e');
+    }
+    return [];
+  }
+
   /// Fetches a user record from the MySQL database to check status (active/blocked)
   static Future<Map<String, dynamic>?> getUserStatus(String uid) async {
     final url = Uri.parse('$baseUrl/api/users/$uid');
     try {
-      final response = await http.get(url).timeout(const Duration(seconds: 3));
+      final response = await http.get(url, headers: _headers).timeout(const Duration(seconds: 3));
       if (response.statusCode == 200) {
         return jsonDecode(response.body) as Map<String, dynamic>;
       } else {
@@ -132,7 +217,7 @@ class ApiService {
 
       final response = await http.post(
         url,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers,
         body: jsonEncode(payload),
       ).timeout(const Duration(seconds: 4));
 
@@ -151,7 +236,7 @@ class ApiService {
   static Future<String?> checkPaymentStatus(String orderId) async {
     final url = Uri.parse('$baseUrl/api/payments/status/$orderId');
     try {
-      final response = await http.get(url).timeout(const Duration(seconds: 3));
+      final response = await http.get(url, headers: _headers).timeout(const Duration(seconds: 3));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         return data['bookingStatus'] as String?;
@@ -174,6 +259,7 @@ class ApiService {
     try {
       final payload = {
         'id': order.id,
+        'hotel_id': order.hotelId,
         'user_id': userId,
         'title': order.title,
         'image': order.image,
@@ -194,7 +280,7 @@ class ApiService {
 
       final response = await http.post(
         url,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers,
         body: jsonEncode(payload),
       ).timeout(const Duration(seconds: 3));
 
@@ -215,7 +301,7 @@ class ApiService {
   static Future<List<OrderModel>> fetchBookingHistory(String userId) async {
     final url = Uri.parse('$baseUrl/api/bookings?userId=$userId');
     try {
-      final response = await http.get(url).timeout(const Duration(seconds: 3));
+      final response = await http.get(url, headers: _headers).timeout(const Duration(seconds: 3));
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         return data.map((item) => OrderModel.fromJson(item)).toList();
@@ -240,7 +326,7 @@ class ApiService {
     try {
       final response = await http.post(
         url,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers,
         body: jsonEncode({
           'userId': userId,
           'title': title,
@@ -269,7 +355,7 @@ class ApiService {
     try {
       final response = await http.put(
         url,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers,
         body: jsonEncode({'status': status}),
       ).timeout(const Duration(seconds: 3));
 
@@ -284,6 +370,180 @@ class ApiService {
       debugPrint('Error updating booking status: $e');
       return false;
     }
+  }
+
+  /// Fetches hotels from MySQL database with optional filters
+  static Future<List<Map<String, dynamic>>> fetchHotels({
+    String? search,
+    double? distance,
+    double? minPrice,
+    double? maxPrice,
+    int? aula,
+    int? gym,
+    int? spa,
+    int? kolam,
+    double? userLat,
+    double? userLng,
+  }) async {
+    final queryParams = <String, String>{};
+    if (search != null && search.trim().isNotEmpty) {
+      queryParams['search'] = search.trim();
+    }
+    if (userLat != null && userLng != null) {
+      queryParams['lat'] = userLat.toString();
+      queryParams['lng'] = userLng.toString();
+    }
+    if (distance != null && distance > 0) {
+      queryParams['distance'] = distance.round().toString();
+    }
+    if (minPrice != null) {
+      queryParams['minPrice'] = minPrice.round().toString();
+    }
+    if (maxPrice != null) {
+      queryParams['maxPrice'] = maxPrice.round().toString();
+    }
+    if (aula != null && aula > 0) {
+      queryParams['aula'] = aula.toString();
+    }
+    if (gym != null && gym > 0) {
+      queryParams['gym'] = gym.toString();
+    }
+    if (spa != null && spa > 0) {
+      queryParams['spa'] = spa.toString();
+    }
+    if (kolam != null && kolam > 0) {
+      queryParams['kolam'] = kolam.toString();
+    }
+
+    final uri = Uri.parse('$baseUrl/api/hotels').replace(queryParameters: queryParams);
+    try {
+      final response = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 4));
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        List<dynamic> dataList = [];
+        
+        if (decoded is List) {
+          dataList = decoded; // Node.js style response
+        } else if (decoded is Map<String, dynamic> && decoded['data'] is List) {
+          dataList = decoded['data']; // Laravel style response
+        }
+        
+        final typedList = dataList.cast<Map<String, dynamic>>();
+        
+        // Fix image URLs for uploaded files
+        for (var hotel in typedList) {
+          String? img = hotel['image_url'] ?? hotel['imageUrl'];
+          if (img != null && img.startsWith('img/')) {
+             hotel['image_url'] = '$baseUrl/$img';
+             hotel['imageUrl'] = '$baseUrl/$img';
+          }
+        }
+        
+        return typedList;
+      } else {
+        debugPrint('Failed to fetch hotels: ${response.statusCode} - ${response.body}');
+      }
+    } catch (e) {
+      debugPrint('Error fetching hotels: $e');
+    }
+    return [];
+  }
+  // =====================================
+  // FAVORITES
+  // =====================================
+  static Future<List<dynamic>> getFavorites(String userId) async {
+    try {
+      final response = await http.get(Uri.parse('$_baseUrl/api/favorites?user_id=$userId'), headers: _headers)
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true) {
+          return data['data'] as List<dynamic>;
+        }
+      }
+    } catch (e) {
+      debugPrint('Error getting favorites: $e');
+    }
+    return [];
+  }
+
+  static Future<bool> toggleFavorite(String userId, String hotelId) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$_baseUrl/api/favorites/toggle'),
+        headers: _headers,
+        body: jsonEncode({
+          'user_id': userId,
+          'hotel_id': hotelId,
+        }),
+      ).timeout(const Duration(seconds: 5));
+      
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data['is_favorite'] == true;
+      }
+    } catch (e) {
+      debugPrint('Error toggling favorite: $e');
+    }
+    return false;
+  }
+
+  // =====================================
+  // NOTIFICATIONS
+  // =====================================
+  static Future<List<dynamic>> getNotifications(String userId) async {
+    try {
+      final response = await http.get(Uri.parse('$_baseUrl/api/notifications?user_id=$userId'), headers: _headers)
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['success'] == true) {
+          return data['data'] as List<dynamic>;
+        }
+      }
+    } catch (e) {
+      debugPrint('Error getting notifications: $e');
+    }
+    return [];
+  }
+
+  // =====================================
+  // REVIEWS
+  // =====================================
+  static Future<bool> storeReview(Map<String, dynamic> reviewData, {File? imageFile}) async {
+    try {
+      if (imageFile != null) {
+        var request = http.MultipartRequest('POST', Uri.parse('$_baseUrl/api/reviews'));
+        request.headers['Accept'] = 'application/json';
+        reviewData.forEach((key, value) {
+          request.fields[key] = value.toString();
+        });
+        
+        request.files.add(await http.MultipartFile.fromPath('image', imageFile.path));
+        
+        final streamedResponse = await request.send().timeout(const Duration(seconds: 10));
+        final response = await http.Response.fromStream(streamedResponse);
+        
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body);
+          return data['success'] == true;
+        }
+      } else {
+        final response = await http.post(
+          Uri.parse('$_baseUrl/api/reviews'),
+          headers: _headers,
+          body: jsonEncode(reviewData),
+        ).timeout(const Duration(seconds: 5));
+        
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body);
+          return data['success'] == true;
+        }
+      }
+    } catch (e) {
+      debugPrint('Error storing review: $e');
+    }
+    return false;
   }
 }
 

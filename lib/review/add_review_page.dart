@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../history/order_model.dart';
+import '../core/api_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class AddReviewPage extends StatefulWidget {
   final OrderModel order;
@@ -32,7 +34,7 @@ class _AddReviewPageState extends State<AddReviewPage> {
   }
 
   ///  Kirim ulasan
-  void _submitReview() {
+  Future<void> _submitReview() async {
     if (_rating == 0 || _reviewController.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -41,10 +43,57 @@ class _AddReviewPageState extends State<AddReviewPage> {
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Ulasan berhasil dikirim!')),
+    // Tampilkan loading indicator
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(child: CircularProgressIndicator()),
     );
-    Navigator.pop(context);
+
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      final userId = user?.uid ?? 'dummy_user_id';
+      
+      final reviewData = {
+        'booking_id': widget.order.id,
+        'user_id': userId,
+        'hotel_id': widget.order.hotelId ?? widget.order.title, 
+        'rating': _rating,
+        'review_text': _reviewController.text,
+      };
+
+      File? firstImage;
+      if (_images.isNotEmpty) {
+        firstImage = _images.first;
+      }
+
+      final success = await ApiService.storeReview(reviewData, imageFile: firstImage);
+
+      // Tutup loading indicator
+      if (mounted) Navigator.pop(context);
+
+      if (success) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Ulasan berhasil dikirim!')),
+          );
+          Navigator.pop(context);
+        }
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Gagal mengirim ulasan, coba lagi.')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Terjadi kesalahan, coba lagi.')),
+        );
+      }
+    }
   }
 
   String _formatPrice(double price) {
@@ -116,12 +165,31 @@ class _AddReviewPageState extends State<AddReviewPage> {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: Image.asset(
-                      order.image,
-                      width: 70,
-                      height: 70,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) {
+                    child: order.image.startsWith('http')
+                        ? Image.network(
+                            order.image,
+                            width: 70,
+                            height: 70,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) {
+                              return Container(
+                                width: 70,
+                                height: 70,
+                                color: Colors.grey.shade300,
+                                child: Icon(
+                                  Icons.hotel,
+                                  size: 30,
+                                  color: Colors.grey.shade400,
+                                ),
+                              );
+                            },
+                          )
+                        : Image.asset(
+                            order.image,
+                            width: 70,
+                            height: 70,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) {
                         return Container(
                           width: 70,
                           height: 70,

@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../main.dart';
+import '../core/api_service.dart';
 import '../favorite/favorite_service.dart';
 import '../favorite/favorite_item.dart';
 import '../notification/notification_page.dart';
 import '../hotel/hotel_detail_page.dart';
 import '../filter/filter.dart';
+import '../profile/profile_page.dart';
+import 'package:geolocator/geolocator.dart';
 
 class ExplorePage extends StatefulWidget {
   const ExplorePage({super.key});
@@ -17,6 +20,113 @@ class ExplorePage extends StatefulWidget {
 
 class _ExplorePageState extends State<ExplorePage> {
   Map<String, dynamic>? _activeFilters;
+  List<Map<String, dynamic>> _hotels = [];
+  bool _isHotelsLoading = true;
+  late final TextEditingController _searchController;
+  String _searchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController();
+    _loadHotels();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadHotels() async {
+    setState(() => _isHotelsLoading = true);
+    
+    double? userLat;
+    double? userLng;
+
+    try {
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (serviceEnabled) {
+        LocationPermission permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
+          // Use low/medium accuracy for fast fetching since we only need the city/area
+          final position = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.medium);
+          userLat = position.latitude;
+          userLng = position.longitude;
+        }
+      }
+    } catch (e) {
+      debugPrint('Failed to get location for explore page: $e');
+    }
+
+    // Parse filter details
+    String? search = _searchQuery.isNotEmpty ? _searchQuery : null;
+    double? distance;
+    double? minPrice;
+    double? maxPrice;
+    int? aula;
+    int? gym;
+    int? spa;
+    int? kolam;
+
+    if (_activeFilters != null) {
+      final RangeValues? priceRange = _activeFilters!['priceRange'] as RangeValues?;
+      if (priceRange != null) {
+        minPrice = priceRange.start;
+        maxPrice = priceRange.end;
+      }
+      distance = _activeFilters!['distance'] as double?;
+      
+      final Map<String, dynamic>? features = _activeFilters!['features'] as Map<String, dynamic>?;
+      if (features != null) {
+        aula = int.tryParse(features['aula'] as String? ?? '');
+        gym = int.tryParse(features['gym'] as String? ?? '');
+        spa = int.tryParse(features['spa'] as String? ?? '');
+        kolam = int.tryParse(features['kolam'] as String? ?? '');
+      }
+    }
+
+    try {
+      final dbHotels = await ApiService.fetchHotels(
+        search: search,
+        distance: distance,
+        minPrice: minPrice,
+        maxPrice: maxPrice,
+        aula: aula,
+        gym: gym,
+        spa: spa,
+        kolam: kolam,
+        userLat: userLat,
+        userLng: userLng,
+      );
+
+      // If we have hotels, map them and they will automatically be sorted by distance if userLat/Lng was provided
+      if (dbHotels.isNotEmpty) {
+        final recommended = dbHotels.map((h) {
+          final copy = Map<String, dynamic>.from(h);
+          copy['imageUrl'] = h['image_url'] ?? h['imageUrl'] ?? 'assets/images/hotel1.jpg';
+          return copy;
+        }).toList();
+        setState(() {
+          _hotels = recommended;
+          _isHotelsLoading = false;
+        });
+        return;
+      } else {
+        setState(() {
+          _hotels = [];
+          _isHotelsLoading = false;
+        });
+        return;
+      }
+    } catch (e) {
+      debugPrint('Failed to load hotels from API: $e');
+      setState(() {
+        _hotels = [];
+        _isHotelsLoading = false;
+      });
+    }
+  }
 
   // Sample hotel data
   final List<Map<String, dynamic>> _recommendedHotels = const [
@@ -170,28 +280,40 @@ class _ExplorePageState extends State<ExplorePage> {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: Colors.grey.shade300,
-                        width: 2,
+                  GestureDetector(
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const ProfilePage(),
+                        ),
+                      ).then((_) {
+                        setState(() {});
+                      });
+                    },
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.grey.shade300,
+                          width: 2,
+                        ),
                       ),
-                    ),
-                    child: ClipOval(
-                      child: (photoUrl != null && photoUrl.isNotEmpty)
-                          ? Image.network(
-                              photoUrl,
-                              width: 32,
-                              height: 32,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) {
-                                return _buildGmailStyleAvatar(initial);
-                              },
-                            )
-                          : _buildGmailStyleAvatar(initial),
+                      child: ClipOval(
+                        child: (photoUrl != null && photoUrl.isNotEmpty)
+                            ? Image.network(
+                                photoUrl,
+                                width: 32,
+                                height: 32,
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) {
+                                  return _buildGmailStyleAvatar(initial);
+                                },
+                              )
+                            : _buildGmailStyleAvatar(initial),
+                      ),
                     ),
                   ),
                 ],
@@ -237,7 +359,14 @@ class _ExplorePageState extends State<ExplorePage> {
                         ],
                       ),
                       child: TextField(
+                        controller: _searchController,
                         style: const TextStyle(fontSize: 14),
+                        onSubmitted: (value) {
+                          setState(() {
+                            _searchQuery = value.trim();
+                          });
+                          _loadHotels();
+                        },
                         decoration: InputDecoration(
                           hintText: 'Cari Tempat',
                           hintStyle: TextStyle(
@@ -271,6 +400,7 @@ class _ExplorePageState extends State<ExplorePage> {
                         setState(() {
                           _activeFilters = result;
                         });
+                        _loadHotels();
                       }
                     },
                     child: Container(
@@ -321,13 +451,11 @@ class _ExplorePageState extends State<ExplorePage> {
 
             // Hotel grid
             Expanded(
-              child: Consumer<FavoriteService>(
-                builder: (context, favoriteService, child) {
-                  final filteredHotels = _recommendedHotels.where((hotel) {
-                    final id = hotel['id'] as String;
-                    final price = hotel['price'] as int;
-                    return _matchesFilter(id, price, _activeFilters);
-                  }).toList();
+              child: _isHotelsLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : Consumer<FavoriteService>(
+                      builder: (context, favoriteService, child) {
+                        final filteredHotels = _hotels;
 
                   if (filteredHotels.isEmpty) {
                     return Center(
@@ -394,7 +522,7 @@ class _ExplorePageState extends State<ExplorePage> {
     final hotelId = hotel['id'] as String;
     final name = hotel['name'] as String;
     final location = hotel['location'] as String;
-    final rating = hotel['rating'] as double;
+    final rating = (hotel['rating'] as num?)?.toDouble() ?? 4.0;
     final price = hotel['price'] as int;
     final imageUrl = hotel['imageUrl'] as String;
 
@@ -440,25 +568,39 @@ class _ExplorePageState extends State<ExplorePage> {
           borderRadius: BorderRadius.circular(12),
           child: Stack(
             children: [
-            // Hotel Image
             Container(
               width: double.infinity,
               height: double.infinity,
               color: Colors.grey.shade300,
-              child: Image.asset(
-                imageUrl,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  return Container(
-                    color: Colors.grey.shade300,
-                    child: Icon(
-                      Icons.hotel,
-                      size: 40,
-                      color: Colors.grey.shade400,
+              child: imageUrl.startsWith('http://') || imageUrl.startsWith('https://')
+                  ? Image.network(
+                      imageUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) {
+                        return Container(
+                          color: Colors.grey.shade300,
+                          child: Icon(
+                            Icons.hotel,
+                            size: 40,
+                            color: Colors.grey.shade400,
+                          ),
+                        );
+                      },
+                    )
+                  : Image.asset(
+                      imageUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) {
+                        return Container(
+                          color: Colors.grey.shade300,
+                          child: Icon(
+                            Icons.hotel,
+                            size: 40,
+                            color: Colors.grey.shade400,
+                          ),
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
             ),
 
             // Price Overlay (Top Right)

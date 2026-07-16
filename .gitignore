@@ -48,3 +48,4 @@ app.*.map.json
 .env
 *.env
 backend/.env
+backend/firebase-service-account.json

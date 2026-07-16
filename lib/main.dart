@@ -15,9 +15,11 @@ import 'profile/profile_page.dart';
 import 'notification/notification_service.dart';
 import 'core/transitions.dart';
 import 'login/splash_screen.dart';
+import 'core/api_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await ApiService.init();
 
   await runZonedGuarded(() async {
     await Firebase.initializeApp();
@@ -140,6 +142,7 @@ class _MainNavigatorState extends State<MainNavigator> {
   Widget _buildCustomBottomNavBar() {
     final screenWidth = MediaQuery.of(context).size.width;
     final itemWidth = screenWidth / 5;
+    final bottomPadding = MediaQuery.of(context).padding.bottom;
 
     // Konfigurasi mudah untuk ikon + label setiap item
     final navItems = [
@@ -162,7 +165,7 @@ class _MainNavigatorState extends State<MainNavigator> {
         final activeCenter = (animatedIndex * itemWidth) + (itemWidth / 2);
 
         return SizedBox(
-          height: 95,
+          height: 95 + bottomPadding,
           child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.bottomCenter,
@@ -190,7 +193,7 @@ class _MainNavigatorState extends State<MainNavigator> {
               // Latar belakang dengan lekukan mengikuti item aktif + shadow lembut
               Container(
                 width: screenWidth,
-                height: 80,
+                height: 80 + bottomPadding,
                 decoration: const BoxDecoration(
                   boxShadow: [
                     BoxShadow(
@@ -201,16 +204,16 @@ class _MainNavigatorState extends State<MainNavigator> {
                   ],
                 ),
                 child: CustomPaint(
-                  size: Size(screenWidth, 70),
+                  size: Size(screenWidth, 70 + bottomPadding),
                   painter: _NavBarPainter(
                     activeCenter: activeCenter,
-                    height: 70,
+                    height: 70 + bottomPadding,
                   ),
                 ),
               ),
               // Tombol bulat biru yang mengikuti posisi item aktif
               Positioned(
-                bottom: 59,
+                bottom: 59 + bottomPadding,
                 left: activeCenter - 30,
                 child: Container(
                   width: 60,
@@ -235,7 +238,7 @@ class _MainNavigatorState extends State<MainNavigator> {
               ),
               // Deretan item: masing-masing diberi lebar sama supaya center
               Positioned(
-                bottom: 3,
+                bottom: 3 + bottomPadding,
                 child: SizedBox(
                   width: screenWidth,
                   height: 70,

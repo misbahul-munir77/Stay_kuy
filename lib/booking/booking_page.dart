@@ -416,24 +416,43 @@ class _BookingPageState extends State<BookingPage> {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
-                child: Image.asset(
-                  order?.image ?? 'assets/images/hotel1.jpg',
-                  width: 90,
-                  height: 90,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      width: 90,
-                      height: 90,
-                      color: Colors.grey.shade300,
-                      child: Icon(
-                        Icons.hotel,
-                        size: 40,
-                        color: Colors.grey.shade400,
+                child: (order?.image ?? 'assets/images/hotel1.jpg').startsWith('http')
+                    ? Image.network(
+                        order?.image ?? 'assets/images/hotel1.jpg',
+                        width: 90,
+                        height: 90,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) {
+                          return Container(
+                            width: 90,
+                            height: 90,
+                            color: Colors.grey.shade300,
+                            child: Icon(
+                              Icons.hotel,
+                              size: 40,
+                              color: Colors.grey.shade400,
+                            ),
+                          );
+                        },
+                      )
+                    : Image.asset(
+                        order?.image ?? 'assets/images/hotel1.jpg',
+                        width: 90,
+                        height: 90,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) {
+                          return Container(
+                            width: 90,
+                            height: 90,
+                            color: Colors.grey.shade300,
+                            child: Icon(
+                              Icons.hotel,
+                              size: 40,
+                              color: Colors.grey.shade400,
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -929,7 +948,8 @@ class _BookingPageState extends State<BookingPage> {
     final guestName = _nameController.text.trim();
 
     return OrderModel(
-      id: baseOrder?.id ?? 'ORDER-${now.millisecondsSinceEpoch}',
+      id: 'ORD-${now.millisecondsSinceEpoch}',
+      hotelId: baseOrder?.hotelId,
       title: baseOrder?.title ?? "Staykuy Tembung",
       date: DateFormat('dd MMM yyyy, HH:mm').format(now),
       status: "Sukses",
@@ -991,19 +1011,33 @@ class _BookingPageState extends State<BookingPage> {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: Image.asset(
-                  order?.image ?? 'assets/images/hotel1.jpg',
-                  width: 90,
-                  height: 90,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
-                    width: 90,
-                    height: 90,
-                    color: Colors.grey[200],
-                    alignment: Alignment.center,
-                    child: const Icon(Icons.broken_image),
-                  ),
-                ),
+                child: (order?.image ?? 'assets/images/hotel1.jpg').startsWith('http')
+                    ? Image.network(
+                        order?.image ?? 'assets/images/hotel1.jpg',
+                        width: 90,
+                        height: 90,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          width: 90,
+                          height: 90,
+                          color: Colors.grey[200],
+                          alignment: Alignment.center,
+                          child: const Icon(Icons.broken_image),
+                        ),
+                      )
+                    : Image.asset(
+                        order?.image ?? 'assets/images/hotel1.jpg',
+                        width: 90,
+                        height: 90,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          width: 90,
+                          height: 90,
+                          color: Colors.grey[200],
+                          alignment: Alignment.center,
+                          child: const Icon(Icons.broken_image),
+                        ),
+                      ),
               ),
               const SizedBox(width: 12),
               Expanded(
