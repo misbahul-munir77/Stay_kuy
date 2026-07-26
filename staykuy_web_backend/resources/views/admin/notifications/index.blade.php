@@ -25,7 +25,7 @@
                     <textarea name="body" rows="4" placeholder="Ketik pesan yang akan diterima seluruh pengguna..." class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline" required>{{ old('body') }}</textarea>
                 </div>
                 <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline flex justify-center items-center">
-                    📢 Siarkan Sekarang
+                    Siarkan Sekarang
                 </button>
             </form>
         </div>

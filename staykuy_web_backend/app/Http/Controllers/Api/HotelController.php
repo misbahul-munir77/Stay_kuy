@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Controllers\Controller;
-use App\Models\Hotel;
-use Illuminate\Http\Request;
+use App\Http\Controllers\Controller; // Memanggil class dasar bawaan Laravel
+use App\Models\Hotel;                // Memanggil model 'Hotel' untuk berinteraksi dengan tabel 'hotels' di MySQL
+use Illuminate\Http\Request;         // Memanggil class Request untuk menerima input dari aplikasi mobile
 
 class HotelController extends Controller
 {
@@ -22,6 +22,7 @@ class HotelController extends Controller
             $minPrice = $request->query('minPrice');
             $maxPrice = $request->query('maxPrice');
 
+            // Menyiapkan query untuk mengambil data hotel beserta relasi fiturnya
             $query = Hotel::with('feature');
 
             if ($search) {
@@ -89,10 +90,11 @@ class HotelController extends Controller
                 $hotels = $hotels->values();
             }
 
+            // Mengubah hasil dari database menjadi format JSON agar bisa dikirim melalui internet
             return response()->json([
-                'success' => true,
+                'success' => true, // Memberi penanda ke aplikasi mobile bahwa permintaan berhasil
                 'message' => 'Hotels retrieved successfully',
-                'data' => $hotels
+                'data' => $hotels  // Menyisipkan daftar hotel yang didapat dari database ke dalam respons
             ], 200);
         } catch (\Exception $e) {
             return response()->json([

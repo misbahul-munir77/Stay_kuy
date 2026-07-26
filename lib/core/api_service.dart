@@ -8,7 +8,7 @@ import '../history/order_model.dart';
 class ApiService {
   ApiService._();
 
-  static String _baseUrl = 'https://reckless-left-silver.ngrok-free.dev';
+  static String _baseUrl = 'https://surreal-implement-bobble.ngrok-free.dev';
 
   static String get baseUrl => _baseUrl;
 
@@ -23,21 +23,22 @@ class ApiService {
       final prefs = await SharedPreferences.getInstance();
       final customUrl = prefs.getString('custom_base_url');
       if (customUrl != null && customUrl.isNotEmpty) {
-        String url = customUrl.trim();
-        if (url.endsWith('/')) url = url.substring(0, url.length - 1);
-        _baseUrl = url;
-        debugPrint('Loaded custom API baseUrl: $_baseUrl');
-        return;
+        // Abaikan URL dari SharedPreferences untuk memaksa aplikasi menggunakan URL baru di bawah
+        // String url = customUrl.trim();
+        // if (url.endsWith('/')) url = url.substring(0, url.length - 1);
+        // _baseUrl = url;
+        // debugPrint('Loaded custom API baseUrl: $_baseUrl');
+        // return;
       }
     } catch (e) {
       debugPrint('Error loading custom base URL: $e');
     }
     try {
       if (kIsWeb) {
-        _baseUrl = 'https://reckless-left-silver.ngrok-free.dev';
+        _baseUrl = 'https://surreal-implement-bobble.ngrok-free.dev';
       } else {
         // Fallback depending on platform
-        _baseUrl = 'https://reckless-left-silver.ngrok-free.dev';
+        _baseUrl = 'https://surreal-implement-bobble.ngrok-free.dev';
       }
     } catch (e) {
       debugPrint('Error setting platform default URL: $e');
@@ -415,17 +416,23 @@ class ApiService {
       queryParams['kolam'] = kolam.toString();
     }
 
+    // Menggabungkan base URL dengan endpoint '/api/hotels' beserta parameter pencariannya
     final uri = Uri.parse('$baseUrl/api/hotels').replace(queryParameters: queryParams);
     try {
+      // Mengirim request GET ke server API Laravel yang dibuat sebelumnya
       final response = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 4));
+      
+      // Status code 200 berarti request berhasil (OK) tanpa error dari server
       if (response.statusCode == 200) {
+        // Menerjemahkan teks JSON dari server ke dalam struktur data yang dikenali Dart
         final decoded = jsonDecode(response.body);
         List<dynamic> dataList = [];
         
         if (decoded is List) {
-          dataList = decoded; // Node.js style response
+          dataList = decoded; // Menangani respons jika berbentuk array langsung
         } else if (decoded is Map<String, dynamic> && decoded['data'] is List) {
-          dataList = decoded['data']; // Laravel style response
+          // Menangani respons khas Laravel yang mana datanya dibungkus dalam properti 'data'
+          dataList = decoded['data']; 
         }
         
         final typedList = dataList.cast<Map<String, dynamic>>();
