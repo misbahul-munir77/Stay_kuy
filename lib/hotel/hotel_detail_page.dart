@@ -10,7 +10,7 @@ import '../core/api_service.dart';
 import 'package:intl/intl.dart';
 import '../history/order_model.dart';
 
-class HotelDetailPage extends StatelessWidget {
+Rclass HotelDetailPage extends StatelessWidget {
   final Map<String, dynamic> hotel;
 
   static const Map<String, (double, double)> hotelCoords = {
@@ -34,7 +34,7 @@ class HotelDetailPage extends StatelessWidget {
     required this.hotel,
   });
 
-  OrderModel _buildTempOrder(Map<String, dynamic> hotel) {
+  OrderModel _buildTempOrder(Map<String, dynamic> hotel, String roomType) {
     final String hotelName = hotel['name'] as String? ?? 'StayKuy Hotel';
     final String hotelLocation = hotel['location'] as String? ?? 'Medan, Sumatera Utara';
     final String hotelImage = hotel['imageUrl'] as String? ?? 'assets/images/hotel1.jpg';
@@ -49,7 +49,7 @@ class HotelDetailPage extends StatelessWidget {
       total: hotelPriceDouble,
       image: hotelImage,
       location: hotelLocation,
-      roomType: 'Suite King Bed',
+      roomType: roomType,
       price: hotelPriceDouble,
       tax: hotelPriceDouble * 0.11,
       discount: 0.0,
@@ -90,6 +90,15 @@ class HotelDetailPage extends StatelessWidget {
     final locationParts = location.split(' | ');
     final city = locationParts.isNotEmpty ? locationParts[0] : location;
     final province = locationParts.length > 1 ? locationParts[1] : '';
+
+    final rt = hotel['room_types'] as String? ?? 'Standard,Luxury';
+    final types = rt.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    final defaultTypes = types.isEmpty ? ['Standard', 'Luxury'] : types;
+    
+    // Gunakan static Map atau memory sederhana untuk StatelessWidget.
+    // Tetapi karena ValueNotifier akan reset jika dibuild ulang dari awal (pop dan push), tidak apa-apa reset.
+    // Jika hanya scroll, build() tidak dipanggil ulang terus menerus oleh ListView (ini CustomScrollView slivers, build dipanggil sekali).
+    final ValueNotifier<String> selectedRoomNotifier = ValueNotifier<String>(defaultTypes.first);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -541,7 +550,7 @@ class HotelDetailPage extends StatelessWidget {
                                 context,
                                 MaterialPageRoute(
                                   builder: (context) => BookingPage(
-                                    order: _buildTempOrder(hotel),
+                                    order: _buildTempOrder(hotel, selectedRoomNotifier.value),
                                     hotelPrice: price.toDouble(),
                                   ),
                                 ),
@@ -740,7 +749,7 @@ class HotelDetailPage extends StatelessWidget {
                                             hotelId: hotel['id'] as String? ?? 'hotel1',
                                             hotelName: name,
                                             price: price,
-                                            order: _buildTempOrder(hotel),
+                                            order: _buildTempOrder(hotel, selectedRoomNotifier.value),
                                           ),
                                         ),
                                       );
@@ -815,6 +824,61 @@ class HotelDetailPage extends StatelessWidget {
                       },
                     ),
 
+                    const SizedBox(height: 24),
+
+                    // Room Type Selection (Below Reviews)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Tipe Kamar Tersedia',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black87,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade50,
+                              border: Border.all(color: Colors.grey.shade300),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: ValueListenableBuilder<String>(
+                              valueListenable: selectedRoomNotifier,
+                              builder: (context, selectedRoom, child) {
+                                return DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    value: defaultTypes.contains(selectedRoom) ? selectedRoom : defaultTypes.first,
+                                    isExpanded: true,
+                                    icon: const Icon(Icons.keyboard_arrow_down, color: Colors.blue),
+                                    items: defaultTypes.map((String value) {
+                                      return DropdownMenuItem<String>(
+                                        value: value,
+                                        child: Text(
+                                          value, 
+                                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                                        ),
+                                      );
+                                    }).toList(),
+                                    onChanged: (newValue) {
+                                      if (newValue != null) {
+                                        selectedRoomNotifier.value = newValue;
+                                      }
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
                     const SizedBox(height: 100), // Space for button
                   ],
                 ),
@@ -836,12 +900,19 @@ class HotelDetailPage extends StatelessWidget {
           ],
         ),
         child: ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: MyApp.primaryBlue,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
           onPressed: () {
             Navigator.push(
               context,
               MaterialPageRoute(
                 builder: (context) => BookingPage(
-                  order: _buildTempOrder(hotel),
+                  order: _buildTempOrder(hotel, selectedRoomNotifier.value),
                   hotelPrice: price.toDouble(),
                 ),
               ),
@@ -852,6 +923,7 @@ class HotelDetailPage extends StatelessWidget {
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.bold,
+              color: Colors.white,
             ),
           ),
         ),
@@ -1084,4 +1156,4 @@ class PhotoGalleryPage extends StatelessWidget {
     );
   }
 }
-
+// Trigger Hot Reload from AI

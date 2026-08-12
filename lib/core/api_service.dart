@@ -70,6 +70,7 @@ class ApiService {
     required String provider,
     String? username,
     String? gender,
+    String? address,
   }) async {
     final url = Uri.parse('$baseUrl/api/users');
     try {
@@ -85,6 +86,7 @@ class ApiService {
           'provider': provider,
           'username': username,
           'gender': gender,
+          'address': address,
         }),
       ).timeout(const Duration(seconds: 3));
 

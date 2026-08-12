@@ -75,6 +75,7 @@ class AdminHotelController extends Controller
                 'latitude' => $request->latitude ?? 0.0,
                 'longitude' => $request->longitude ?? 0.0,
                 'distance' => $request->distance ?? 1000,
+                'room_types' => $request->room_types ?? 'Standard,Luxury',
             ]);
 
             // Create the hotel features
@@ -130,6 +131,7 @@ class AdminHotelController extends Controller
                 'location' => $request->location,
                 'rating' => $request->rating,
                 'price' => $request->price,
+                'room_types' => $request->room_types ?? 'Standard,Luxury',
             ]);
 
             $feature = HotelFeature::where('hotel_id', $hotel->id)->first();

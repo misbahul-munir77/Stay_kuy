@@ -58,6 +58,7 @@ class HotelController extends Controller
                     'latitude' => (float) $hotel->latitude,
                     'longitude' => (float) $hotel->longitude,
                     'distance' => (float) $calculatedDistance,
+                    'room_types' => $hotel->room_types,
                     'aula' => $hotel->feature ? (int) $hotel->feature->aula : 0,
                     'gym' => $hotel->feature ? (int) $hotel->feature->gym : 0,
                     'spa' => $hotel->feature ? (int) $hotel->feature->spa : 0,

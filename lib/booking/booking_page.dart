@@ -34,6 +34,7 @@ class _BookingPageState extends State<BookingPage> {
   int rooms = 1;
   int adults = 2;
   int children = 0;
+  String roomType = 'Standard';
   List<String> requests = [];
   bool hasSelectedRoomGuest = false;
   int currentStep = 1;
@@ -120,6 +121,9 @@ class _BookingPageState extends State<BookingPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.order?.roomType != null && widget.order!.roomType!.isNotEmpty) {
+      roomType = widget.order!.roomType!;
+    }
     if (widget.order != null) {
       final o = widget.order!;
       if (o.checkIn != null && o.checkIn!.isNotEmpty) {
@@ -193,7 +197,7 @@ class _BookingPageState extends State<BookingPage> {
   }
 
   Future<void> _openRoomGuestPicker() async {
-    final result = await showModalBottomSheet<Map<String, int>>(
+    final result = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
@@ -629,6 +633,63 @@ class _BookingPageState extends State<BookingPage> {
         ),
         const SizedBox(height: 12),
 
+        // Tipe Kamar
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              "Tipe Kamar",
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: Colors.black87,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: Border.all(color: Colors.grey[300]!),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: roomType,
+                  isExpanded: true,
+                  icon: const Icon(Icons.keyboard_arrow_down, color: primaryColor),
+                  items: ['Standard', 'Luxury'].map((String value) {
+                    return DropdownMenuItem<String>(
+                      value: value,
+                      child: Row(
+                        children: [
+                          Icon(
+                            value == 'Luxury' ? Icons.star_rounded : Icons.hotel,
+                            size: 18,
+                            color: value == 'Luxury' ? Colors.amber : Colors.grey[600],
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            value,
+                            style: const TextStyle(fontSize: 13, color: Colors.black87),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (newValue) {
+                    if (newValue != null) {
+                      setState(() => roomType = newValue);
+                    }
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
         // Tambahan permintaan
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -921,7 +982,10 @@ class _BookingPageState extends State<BookingPage> {
   }
 
   double _baseRoomPrice() {
-    return (widget.hotelPrice ?? 500000).toDouble();
+    final base = (widget.hotelPrice ?? 500000).toDouble();
+    // Luxury dikenakan harga +50% dari Standard
+    if (roomType == 'Luxury') return base * 1.5;
+    return base;
   }
 
   double _subtotalPrice() {
@@ -956,7 +1020,7 @@ class _BookingPageState extends State<BookingPage> {
       total: _grandTotal(),
       image: baseOrder?.image ?? 'assets/images/hotel1.jpg',
       location: baseOrder?.location ?? "Tembung, Uni Emirate Arab",
-      roomType: baseOrder?.roomType ?? "Suite King Bed",
+      roomType: roomType,
       guestName: guestName.isNotEmpty ? guestName : baseOrder?.guestName,
       roomInfo: "$rooms Kamar | $adults Dewasa",
       checkIn: checkIn != null
@@ -1094,6 +1158,34 @@ class _BookingPageState extends State<BookingPage> {
           ),
           const SizedBox(height: 12),
           _inlineInfoRow("Kamar dan Tamu", "$rooms Kamar | $adults Dewasa"),
+          const SizedBox(height: 8),
+          _inlineInfoRow("Tipe Kamar", roomType),
+          if (roomType == 'Luxury') ...[
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                border: Border.all(color: Colors.amber.shade200),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.star_rounded, color: Colors.amber.shade700, size: 14),
+                  const SizedBox(width: 4),
+                  Text(
+                    "+50% harga (Luxury)",
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.amber.shade800,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           _inlineInfoRow(
             "Info Tamu",

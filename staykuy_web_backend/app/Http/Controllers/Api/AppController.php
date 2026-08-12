@@ -135,18 +135,28 @@ class AppController extends Controller
         ]);
 
         try {
-            $user = \App\Models\User::updateOrCreate(
-                ['uid' => $request->uid],
-                [
-                    'name' => $request->name,
-                    'email' => $request->email,
-                    'phone' => $request->phone,
-                    'photo_url' => $request->photoUrl,
-                    'provider' => $request->provider ?? 'password',
-                    'username' => $request->username,
-                    'gender' => $request->gender,
-                ]
-            );
+            $user = \App\Models\User::where('uid', $request->uid)->first();
+            $dataToUpdate = [
+                'name' => $request->name,
+                'email' => $request->email,
+                'phone' => $request->phone,
+                'address' => $request->address,
+                'provider' => $request->provider ?? 'password',
+                'username' => $request->username,
+                'gender' => $request->gender,
+            ];
+            
+            // Hanya update photo_url jika ada kiriman foto baru
+            if ($request->has('photoUrl') && $request->photoUrl != null) {
+                $dataToUpdate['photo_url'] = $request->photoUrl;
+            }
+
+            if ($user) {
+                $user->update($dataToUpdate);
+            } else {
+                $dataToUpdate['uid'] = $request->uid;
+                $user = \App\Models\User::create($dataToUpdate);
+            }
 
             return response()->json(['success' => true, 'message' => 'User synced', 'data' => $user]);
         } catch (\Exception $e) {

@@ -22,6 +22,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   final _usernameController  = TextEditingController();
   final _phoneController     = TextEditingController();
   final _emailController     = TextEditingController();
+  final _addressController   = TextEditingController();
 
   String  _gender    = 'Female'; // 'Male' atau 'Female'
   File?   _imageFile;
@@ -43,6 +44,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     _usernameController.dispose();
     _phoneController.dispose();
     _emailController.dispose();
+    _addressController.dispose();
     super.dispose();
   }
 
@@ -60,6 +62,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     String email    = user.email ?? '';
     String username = '';
     String phone    = '';
+    String address  = '';
     String gender   = 'Female';
 
     // ── 1. MySQL ──────────────────────────────────────────────────────────────
@@ -70,6 +73,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         email    = (data['email']    as String?)?.trim() ?? email;
         username = (data['username'] as String?)?.trim() ?? '';
         phone    = _stripCountryCode(data['phone'] as String? ?? '');
+        address  = (data['address']  as String?)?.trim() ?? '';
         gender   = _normalizeGender(data['gender'] as String?);
 
         if (mounted) {
@@ -78,6 +82,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
             _usernameController.text = username;
             _emailController.text    = email;
             _phoneController.text    = phone;
+            _addressController.text  = address;
             _gender    = gender;
             _isLoading = false;
           });
@@ -102,6 +107,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         email    = (d['email']    as String?)?.trim() ?? email;
         username = (d['username'] as String?)?.trim() ?? '';
         phone    = _stripCountryCode(d['phone'] as String? ?? '');
+        address  = (d['address']  as String?)?.trim() ?? '';
         gender   = _normalizeGender(d['gender'] as String?);
       }
     } catch (e) {
@@ -114,6 +120,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         _usernameController.text = username;
         _emailController.text    = email;
         _phoneController.text    = phone;
+        _addressController.text  = address;
         _gender    = gender;
         _isLoading = false;
       });
@@ -178,8 +185,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
           base64Image: base64Image,
         );
         if (relative != null) {
-          photoUrl = '${ApiService.baseUrl}$relative';
-          try { await user.updatePhotoURL(photoUrl); } catch (_) {}
+          photoUrl = relative; // Kirim path relatif ke backend agar admin panel bisa baca dari localhost
+          try { await user.updatePhotoURL('${ApiService.baseUrl}$relative'); } catch (_) {}
         }
       }
 
@@ -189,6 +196,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         'username'  : _usernameController.text.trim(),
         'email'     : _emailController.text.trim(),
         'phone'     : fullPhone,
+        'address'   : _addressController.text.trim(),
         'gender'    : _gender,
         'updatedAt' : FieldValue.serverTimestamp(),
       };
@@ -210,6 +218,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         name     : _nameController.text.trim(),
         email    : _emailController.text.trim(),
         phone    : fullPhone,
+        address  : _addressController.text.trim(),
         provider : user.providerData.isNotEmpty
             ? user.providerData.first.providerId
             : 'password',
@@ -412,6 +421,16 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
                     const SizedBox(height: 20),
 
+                    // ── Alamat ──────────────────────────────────────────────────
+                    _label('Alamat Lengkap'),
+                    _inputField(
+                      controller: _addressController,
+                      hint: 'Masukkan alamat',
+                      maxLines: 2,
+                    ),
+
+                    const SizedBox(height: 20),
+
                     // ── Email ─────────────────────────────────────────────────
                     _label('Email'),
                     _inputField(
@@ -501,12 +520,14 @@ class _EditProfilePageState extends State<EditProfilePage> {
     required String hint,
     TextInputType? keyboardType,
     String? Function(String?)? validator,
+    int maxLines = 1,
   }) =>
       Container(
         decoration: _boxDecoration(),
         child: TextFormField(
           controller: controller,
           keyboardType: keyboardType,
+          maxLines: maxLines,
           decoration: InputDecoration(
             hintText: hint,
             hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 14),

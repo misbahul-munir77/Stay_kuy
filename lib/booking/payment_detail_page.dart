@@ -6,6 +6,8 @@ import '../history/order_model.dart';
 import '../history/e_receipt_page.dart';
 import '../home/home_page.dart';
 import '../core/api_service.dart';
+import '../notification/notification_service.dart';
+import '../notification/notification_item.dart';
 import '../main.dart';
 
 const primaryColor = Color(0xFF009BEB);
@@ -286,6 +288,33 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
           userId: currentUser.uid,
           paymentMethod: widget.paymentMethod,
         );
+
+        // Simpan ke database agar muncul di tab Notifikasi aplikasi
+        await ApiService.saveNotification(
+          userId: currentUser.uid,
+          title: 'Booking Berhasil!',
+          body: 'Hore! Pesanan hotel ${widget.order.title} Anda telah berhasil dibayar dan dikonfirmasi.',
+          type: 'booking',
+        );
+
+        // push notif
+        await NotificationService.pushLocalNotification(
+          title: 'Booking Berhasil!',
+          body: 'Hore! Pesanan hotel ${widget.order.title} Anda telah berhasil dibayar dan dikonfirmasi.',
+          type: NotificationType.bookingSuccess,
+        );
+        // ------------------------------------------------------------------------
+
+        // pop up hijau
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Berhasil: Hotel ${widget.order.title} sukses dipesan!'),
+              backgroundColor: Colors.green,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+        }
       }
     } catch (e) {
       debugPrint('Error saving booking to MySQL: $e');
@@ -466,7 +495,7 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
           const SizedBox(height: 12),
           _buildSummaryRow('Check out', _formatDate(_checkOutDate)),
           const SizedBox(height: 12),
-          _buildSummaryRow('Kamar dan Tamu', '${widget.rooms} Kamar | ${widget.adults} Dewasa'),
+          _buildSummaryRow('Kamar dan Tamu', '${widget.rooms} Kamar (${widget.order.roomType ?? "Standard"}) | ${widget.adults} Dewasa'),
           const SizedBox(height: 12),
           _buildSummaryRow('Info Tamu', widget.order.guestName ?? '-'),
         ],

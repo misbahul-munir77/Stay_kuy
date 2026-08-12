@@ -12,6 +12,12 @@ class Hotel extends Model
     // The table associated with the model.
     protected $table = 'hotels';
 
+    protected $fillable = [
+        'longitude',
+        'distance',
+        'room_types',
+    ];
+
     // The primary key associated with the table.
     protected $primaryKey = 'id';
 
